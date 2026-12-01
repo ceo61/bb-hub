@@ -330,7 +330,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261201-172520';
+const BUILD='20261201-173142';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -1459,25 +1459,12 @@ async function abreExtrato(cod, m, acao){
     // banner BF removido (CEO 09/11: "muito enjoado") — o preço BF vive no campo
     // "🖤 PREÇO BF HOJE" ao lado do À vista novo; detalhes seguem na página 🖤
   }catch(e){}
-  // ROAS MC s1·30d no topo (CEO 01/12/26): mesmo relógio da 1ª página da CTRL — fato_mc 002 +
-  // fato_ads_janelas, família somada — para setar o preço sem voltar à lista. Só unidade 002.
-  let rmc1=null, rmc30=null;
+  // MC 002 s1·30d no topo (CEO 01/12/26): mesmo relógio da 1ª página da CTRL — ritmo de MC do
+  // Site (fato_mc un 002): última semana fechada e 30d vs o ritmo do próprio ano (100% = no ritmo).
+  let mcS1=null, mcD30=null, mcA365=null;
   try{
-    const famR=[cod,...filhos];
-    const mcR={}, adR={};
-    if(st.mcAll&&st.adsJan){ famR.forEach(c=>{ if(st.mcAll[c+'|002'])mcR[c]=st.mcAll[c+'|002']; if(st.adsJan[c])adR[c]=st.adsJan[c]; }); }
-    else{
-      const [ra,rb]=await Promise.all([
-        sb.from('fato_mc').select('cod,mc30,sem1').eq('un','002').in('cod',famR).then(r=>r.data||[]),
-        sb.from('fato_ads_janelas').select('cod,ads_sem1,ads30').in('cod',famR).then(r=>r.data||[])
-      ]);
-      ra.forEach(r=>mcR[r.cod]=r); rb.forEach(r=>adR[r.cod]=r);
-    }
-    let mc1=0,mc30=0,a1=0,a30=0;
-    famR.forEach(c=>{ const r=mcR[c], aj=adR[c];
-      if(r){ mc1+=+r.sem1||0; mc30+=+r.mc30||0; }
-      if(aj){ a1+=+aj.ads_sem1||0; a30+=+aj.ads30||0; } });
-    rmc1=a1>0?mc1/a1:null; rmc30=a30>0?mc30/a30:null;
+    const r=st.mcAll?.[cod+'|002'] || await sb.from('fato_mc').select('mc30,mc365,sem1').eq('un','002').eq('cod',cod).limit(1).then(x=>x.data?.[0]||null);
+    if(r){ mcS1=+r.sem1||0; mcD30=+r.mc30||0; mcA365=+r.mc365||0; }
   }catch(e){}
   const [vd,cv,ad,pr,es,cu,cc,hist,tAB,abLog,abModos,adF,cvF,vdF]=await Promise.all([
     sb.from('fato_vendas_diaria').select('data,qtd,qtd_b2c,val_b2c,lucro_b2c,qtd_ml,val_ml,lucro_ml,qtd_atac,val_atac,lucro_atac').eq('cod',cod).gte('data',ini0).order('data').then(r=>r.data||[]),
@@ -1660,9 +1647,10 @@ async function abreExtrato(cod, m, acao){
     return 'mk '+nf1.format(mk)+'×'+(alvoTx?' · '+alvoTx:''); };
   const pillGer=`<span title="geração = posição na curva de maturação (vida toda): nível vs pico histórico e quando ele aconteceu" style="align-self:center;flex:none;background:var(--accent-soft);color:var(--accent);font-weight:700;padding:7px 16px;border-radius:99px;font-size:13.5px;letter-spacing:.02em">${esc(GERLB[m?.geracao]||m?.geracao||'—')}${m?.nivel_pico!=null?`<span style="font-weight:500;opacity:.85"> · ${Math.round(m.nivel_pico*100)}% do pico${m.pico_ha>0?` · auge há ${m.pico_ha}m`:' · auge AGORA'}</span>`:''}</span>`;
   const pillRmc=(()=>{
-    if(paiRef) return `<span style="align-self:center;flex:none;padding:7px 14px;border:1px solid var(--hair);border-radius:99px;font-size:12.5px;white-space:nowrap" title="o Ads da família concentra no pai ${esc(paiRef)} — o ROAS MC que vale é o do extrato dele">ROAS MC <span class="gr">→ pai</span></span>`;
-    if(rmc1==null&&rmc30==null) return '';
-    return `<span style="align-self:center;flex:none;padding:7px 14px;border:1px solid var(--hair);border-radius:99px;font-size:13.5px;white-space:nowrap" title="mesmo relógio da 1ª página da CTRL: MC 002 (lucro bruto BASE BBDI) ÷ Ads — última semana fechada (s1) e 30 dias${filhos.length?` — família somada (pai + ${filhos.length} filho(s))`:''} — régua fixa: <3 vermelho · 3 a 5 laranja · ≥5 verde">${filhos.length?'👨‍👦 ':''}ROAS MC <b style="${corRmcFix(rmc1)}">${rmc1!=null?nf1.format(rmc1)+'×':'—'}</b> · <b style="${corRmcFix(rmc30)}">${rmc30!=null?nf1.format(rmc30)+'×':'—'}</b> <span class="gr" style="font-size:11px">s1 · 30d</span></span>`;
+    const p1=mcRel(mcS1,7,mcA365), p30=mcRel(mcD30,30,mcA365);
+    if(p1==null&&p30==null) return '';
+    const fpc=v=>v!=null?nf.format(Math.round(v))+'%':'—';
+    return `<span style="align-self:center;flex:none;padding:7px 14px;border:1px solid var(--hair);border-radius:99px;font-size:13.5px;white-space:nowrap" title="mesmo relógio da 1ª página da CTRL: ritmo de MC do Site (002) — última semana fechada (s1: ${rf.format(mcS1||0)}) e 30 dias (${rf.format(mcD30||0)}) vs o ritmo do próprio ano (365d: ${rf.format(mcA365||0)}) — 100% = no ritmo do próprio ano">MC 002 <b style="${mcCor(p1)}">${fpc(p1)}</b> · <b style="${mcCor(p30)}">${fpc(p30)}</b> <span class="gr" style="font-size:11px">s1 · 30d</span></span>`;
   })();
   let topoHtml;
   if(acao){
