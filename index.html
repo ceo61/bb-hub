@@ -330,7 +330,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261201-221656';
+const BUILD='20261201-222536';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -4653,6 +4653,7 @@ async function renderSugestoes(){
   await carregaFamilia();   // 👨‍👦 pai/filho (CEO 05/11/26) — ex. BB11-DE080 → DE080-H
   await ctrlIaCarrega();    // 🧠 regras por grupo, grupos de teste, rodadas, BGT de 30 dias atrás (CEO 01/12/26)
   const {out,medConv}=montaSugestoes();
+  ctrlIaFunil(ocultosMov,out);   // 🧠 rodada decidida = revisado (7d E 200 views); pendente = no painel; gatilho 🔔 traz de volta (CEO 02/12/26)
   if(st.sgClasseAuto===undefined){
     st.sgClasse={1:'A',2:'B',3:'C',4:'D'}[new Date().getDay()]??null;
     st.sgClasseAuto=true;
@@ -6246,7 +6247,7 @@ clique: abrir na CTRL (extrato semanal)</title></circle>`; }
    ✅ Confirmar (vira ação de preço — mesmo fluxo do "Aprovar selecionados") · ✏️ Alterar (abre o extrato com o preço
    proposto nas caixas) · ✖ Descartar. Nada muda na loja sem passar pela fila de revisão da CTRL.
    Tabelas: ctrl_ia_regras (grupo → regras/params), ctrl_ia_teste (cod → grupo de teste A/B), ctrl_ia_runs (rodadas). */
-const CTRL_IA = {regras:{}, teste:{}, runs:{}, bgt30:{}, bgt30data:null, ult:{}, ok:false, painel:[], rodando:false};
+const CTRL_IA = {regras:{}, teste:{}, runs:{}, bgt30:{}, bgt30data:null, ult:{}, gatilho:{}, ok:false, painel:[], rodando:false};
 async function ctrlIaCarrega(){
   try{
     CTRL_IA.regras={}; (await tudo('ctrl_ia_regras',{eq:[]})).forEach(r=>CTRL_IA.regras[r.grupo]=r);
@@ -6269,10 +6270,32 @@ async function ctrlIaCarrega(){
 }
 function ctrlIaBadge(cod){
   const t=CTRL_IA.teste[cod], r=CTRL_IA.runs[cod]; let h='';
-  if(t) h+=` <span class="chip" style="border-color:var(--accent);color:var(--accent);font-weight:700;padding:1px 6px" title="grupo de TESTE da regra (acima da BGT): ${t.grupo_teste==='A'?'+10%':'+17%'} sobre a BGT · definido ${new Date(t.definido_em).toLocaleDateString('pt-BR')}">teste ${esc(t.grupo_teste)}</span>`;
+  const pA=CTRL_IA.regras?.LCD?.params?.acima?.[t?.grupo_teste];
+  if(t) h+=` <span class="chip" style="border-color:var(--accent);color:var(--accent);font-weight:700;padding:1px 6px" title="grupo de TESTE da regra (acima da BGT): ${pA!=null?'+'+(pA*100).toFixed(0)+'%':'—'} sobre a BGT · definido ${new Date(t.definido_em).toLocaleDateString('pt-BR')}">teste ${esc(t.grupo_teste)}</span>`;
   if(r){ const ia=r.ia||{}, dc={pendente:'var(--warn)',confirmado:'var(--good)',alterado:'var(--accent)',descartado:'var(--muted)'}[r.decisao]||'var(--muted)';
     h+=` <span class="chip" style="padding:1px 6px;color:${dc};border-color:${dc}" title="última rodada da inteligência: ${new Date(r.criado_em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})} · regra ${esc(r.regra||'')} · IA ${esc(ia.veredito||'—')} · ${esc(r.decisao)}">🧠 ${new Date(r.criado_em).toLocaleDateString('pt-BR').slice(0,5)} · ${esc(r.decisao)}</span>`; }
+  if(CTRL_IA.gatilho[cod]) h+=` <span class="chip" style="padding:1px 6px;color:var(--crit);border-color:var(--crit);font-weight:700" title="voltou à fila antes dos 7 dias: um gatilho disparou desde a última rodada da inteligência">🔔 rever: ${esc(CTRL_IA.gatilho[cod])}</span>`;
   return h;
+}
+/* --- funil (CEO 02/12/26): produto rodado pela inteligência sai do 🎯 como um revisado (view revisao_pendente: 7 dias E +200 views)
+   e volta ANTES se um gatilho disparar desde a rodada: BGT mudou ≥ 2% (ou saiu/voltou), folga cruzou 0,5 mês, MC s1/30d caiu de ≥100% para <100%.
+   Rodada ainda 'pendente' (sem decisão) fica fora do 🎯 e aparece no painel 🧠 para decidir. --- */
+function ctrlIaGatilho(m, r){
+  const f0=r?.proposta?.fatos; if(!f0) return null; const f=ctrlIaFatos(m); const out=[];
+  const pct=v=>(v>0?'+':'')+(v*100).toFixed(0)+'%';
+  if(f0.bgt&&f.bgt){ const v=f.bgt/f0.bgt-1; if(Math.abs(v)>=0.02) out.push(`BGT ${rf2.format(f0.bgt)}→${rf2.format(f.bgt)} (${pct(v)})`); }
+  else if(f0.bgt&&!f.bgt) out.push('BGT saiu do ar'); else if(!f0.bgt&&f.bgt) out.push('BGT voltou: '+rf2.format(f.bgt));
+  if(f0.cob!=null&&f.cob!=null&&((f0.cob<0.5)!==(f.cob<0.5))) out.push(`folga ${Math.min(f0.cob,99).toFixed(1)}→${Math.min(f.cob,99).toFixed(1)} mês`);
+  for(const [k,lb] of [['mc_idx_s1','MC s1'],['mc_idx_30','MC 30d']]){ const a=f0[k], b=f[k]; if(a!=null&&b!=null&&a>=100&&b<100) out.push(`${lb} ${a.toFixed(0)}%→${b.toFixed(0)}%`); }
+  return out.length?out.join(' · '):null;
+}
+function ctrlIaFunil(ocultosMov, out){
+  CTRL_IA.gatilho={};
+  for(const m of out){ const r=CTRL_IA.runs[m.cod]; if(!r) continue;
+    if(r.decisao==='pendente'){ ocultosMov[m.cod]=ocultosMov[m.cod]||{cod:m.cod, mov_em:r.criado_em, views_desde:0}; ocultosMov[m.cod].ia='pendente'; continue; }
+    if(!ocultosMov[m.cod]) continue;
+    const g=ctrlIaGatilho(m, r); if(g){ delete ocultosMov[m.cod]; CTRL_IA.gatilho[m.cod]=g; }
+  }
 }
 function ctrlIaForaDoAr(cod){ const u=CTRL_IA.ult[cod]; if(!u||!u.cc_avista||st.ccMap?.[cod]) return ''; const d=new Date(u.data+'T12:00:00'), dias=Math.round((Date.now()-d)/864e5);
   return `<br><span class="gr" style="color:var(--muted)" title="a BGT não rastreia este produto desde ${d.toLocaleDateString('pt-BR')} (${dias} dias): o concorrente ficou sem ele — o último preço visto foi ${rf2.format(u.cc_avista)}, mas NÃO vale como referência">BGT fora do ar desde ${d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})} <s>${rf2.format(u.cc_avista)}</s></span>`; }
@@ -6286,7 +6309,11 @@ function ctrlIaBgtDelta(cod){
 function ctrlIaN(){ const n=document.getElementById('sgIaN'); if(n) n.textContent=st.sgSel?.size||0; }
 const IA_PARAMS=[['teto','teto por degrau','% máximo de subida sobre o preço de partida numa revisão',100],['folga_min','folga mín. (R$)','abaixo da BGT: quantos reais no mínimo abaixo dela',1],['folga_max','folga máx. (R$)','abaixo da BGT: quantos reais no máximo abaixo dela (a folga é fixa por produto, dentro desta faixa)',1],
   ['acima.A','grupo A (% s/ BGT)','alvo do grupo de teste A acima da BGT',100],['acima.B','grupo B (% s/ BGT)','alvo do grupo de teste B acima da BGT',100],['fracao_alta','fração da alta (%)','quanto da alta abrupta da BGT acompanhamos',100],['abrupto','alta abrupta a partir de (%)','variação da BGT em 30 dias que conta como abrupta',100],
-  ['piso_mc','piso de MC site (%)','margem mínima no site; abaixo disso a regra não desce',100],['cob_colar','cobertura p/ ficar abaixo (meses)','a partir desta cobertura fica sempre abaixo da BGT',1],['manter','manter a partir de (% s/ BGT)','padrão já este tanto acima da BGT: fica',100],['centena_evitar','evitar até R$ acima da centena','truque de marketing: preço que cai até este tanto acima de uma centena (ex.: 200,90 · 201,90 · 202,90) desce para a centena −0,10 (199,90); −1 desliga',1],['suspeita','BGT suspeita acima de (%)','distância maior que isto = par errado, não decide',100]];
+  ['piso_mc','piso de MC site (%)','margem mínima no site; abaixo disso a regra não desce',100],['cob_colar','cobertura p/ ficar abaixo (meses)','a partir desta cobertura fica sempre abaixo da BGT',1],['manter','manter a partir de (% s/ BGT)','padrão já este tanto acima da BGT: fica',100],['classes.A.abaixo','classe A · máx. abaixo da BGT (%)','curva A: a proposta nunca fica mais que isto abaixo da BGT',100],['classes.A.acima','classe A · máx. acima da BGT (%)','curva A: acima disto sobre a BGT a regra propõe baixar (decisão humana)',100],
+  ['classes.B.abaixo','classe B · máx. abaixo (%)','curva B: limite abaixo da BGT',100],['classes.B.acima','classe B · máx. acima (%)','curva B: limite acima da BGT',100],
+  ['classes.C.abaixo','classe C · máx. abaixo (%)','curva C: limite abaixo da BGT',100],['classes.C.acima','classe C · máx. acima (%)','curva C: limite acima da BGT',100],
+  ['classes.D.abaixo','classe D · máx. abaixo (%)','curva D: limite abaixo da BGT',100],['classes.D.acima','classe D · máx. acima (%)','curva D: limite acima da BGT',100],
+  ['centena_evitar','evitar até R$ acima da centena','truque de marketing: preço que cai até este tanto acima de uma centena (ex.: 200,90 · 201,90 · 202,90) desce para a centena −0,10 (199,90); −1 desliga',1],['suspeita','BGT suspeita acima de (%)','distância maior que isto = par errado, não decide',100]];
 const iaPget=(P,k)=>k.split('.').reduce((o,x)=>o?.[x],P); const iaPset=(P,k,v)=>{ const ks=k.split('.'); let o=P; for(const x of ks.slice(0,-1)){ o[x]=o[x]||{}; o=o[x]; } o[ks.at(-1)]=v; };
 function ctrlIaRegras(){
   const box=document.getElementById('sgIaRegras'); if(!box) return;
@@ -6302,7 +6329,9 @@ function ctrlIaRegras(){
     box.innerHTML=`<div class="tablecard" style="padding:8px 14px;margin:0 0 10px;font-size:12.5px;${r.pronto?'border-color:var(--accent)':'border-color:var(--warn)'}">${cab}
       <div style="margin-top:6px"><b>${esc(g)} — ${esc(r.titulo||'')}</b> ${r.pronto?'<span class="chip" style="color:var(--good);border-color:var(--good);font-weight:700">regra pronta — o motor calcula a proposta</span>':'<span class="chip" style="color:var(--warn);border-color:var(--warn);font-weight:700">em definição — roda só a IA (o texto vale como orientação)</span>'} <span class="gr">atualizada ${new Date(r.atualizado_em).toLocaleDateString('pt-BR')} · ${esc((r.atualizado_por||'').split('@')[0])}</span>${btnEd}</div>
       <ol style="margin:4px 0 0 18px;padding:0;line-height:1.45">${linhas.map(l=>`<li>${esc(l)}</li>`).join('')}</ol>
-      ${chips?`<div style="margin-top:6px;display:flex;gap:4px;flex-wrap:wrap" title="números que o motor usa — a IA lê o texto acima">${chips}</div>`:''}</div>`;
+      ${chips?`<div style="margin-top:6px;display:flex;gap:4px;flex-wrap:wrap" title="números que o motor usa — a IA lê o texto acima">${chips}</div>`:''}
+      ${P.classes?`<div class="gr" style="margin-top:6px">Limites por curva ABC vs BGT: ${['A','B','C','D'].filter(c=>P.classes[c]).map(c=>`<span class="abcchip abc-${c}" style="margin-left:0">${c}</span> <b>−${(P.classes[c].abaixo*100).toFixed(0)}% … +${(P.classes[c].acima*100).toFixed(0)}%</b>`).join(' &nbsp; ')} <span title="o motor corta a proposta nesses limites; acima do teto da classe ele propõe BAIXAR, e isso só vai com o seu OK">ⓘ</span></div>`:''}
+      <div class="gr" style="margin-top:6px">Controle de "já visto": produto rodado e decidido sai de 🎯 Para avaliar e vai para ⏳ Aguardando por 7 dias E +200 views (igual ao ✓ revisado); volta antes, com chip 🔔, se a BGT mudar ≥ 2% ou sair/voltar do ar, a folga cruzar 0,5 mês ou a MC (s1/30d) cair abaixo de 100%. Rodada sem decisão fica no painel 🧠 até você confirmar, alterar ou descartar.</div></div>`;
   }
   const ed=document.getElementById('sgIaEd'); if(ed) ed.onclick=()=>ctrlIaEditaRegras(g);
 }
@@ -6335,7 +6364,18 @@ function iaR90(p,P){ const f=Math.floor(p); let v=f+0.9<=p+1e-9 ? f+0.9 : f-0.1;
   const lim=P?.centena_evitar??2; if(lim>=0&&v>=100){ const m=Math.floor(v)%100; if(m<=lim) v=Math.floor(v/100)*100-0.1; }
   return +v.toFixed(2); }
 function iaOffset(cod,P){ let h=2166136261; for(const ch of cod){ h^=ch.charCodeAt(0); h=Math.imul(h,16777619)>>>0; } const mn=Math.max(0,Math.round(P?.folga_min??1)), mx=Math.max(mn+1,Math.round(P?.folga_max??5)); return mn+(h%(mx-mn)); }
-function iaAlvoSite(P, cod, partida, bgt, bgtBase, est, cob, custo, grupoTeste, sitOk){
+function iaAlvoSite(P, cod, partida, bgt, bgtBase, est, cob, custo, grupoTeste, sitOk, classe){
+  const r=iaAlvoSiteBase(P, cod, partida, bgt, bgtBase, est, cob, custo, grupoTeste, sitOk);
+  // limites por classe ABC (CEO 02/12/26): dentro de cada curva, até quanto abaixo e até quanto acima da BGT
+  const lim=P.classes?.[classe]; if(!lim||!(bgt>0)||!(est>0)||r.regra==='revisar BGT') return r;
+  const r9=p=>iaR90(p,P), mc=p=>(0.85*p-1.3*(custo||0)-15)/p, pct=v=>(v>0?'+':'')+(v*100).toFixed(0)+'%';
+  let alvo=r.alvo, regra=r.regra, motivo=r.motivo;
+  if(lim.abaixo!=null){ const piso=r9(bgt*(1-lim.abaixo)); if(alvo<piso-0.005){ alvo=piso; regra+=` · piso da classe ${classe}`; motivo+=` | classe ${classe}: no máximo ${pct(-lim.abaixo)} vs BGT → ${rf2.format(piso)}`; } }
+  if(lim.acima!=null){ let t=r9(bgt*(1+lim.acima)); if(mc(t)<P.piso_mc) t=Math.max(t, r9((1.3*(custo||0)+15)/(0.85-P.piso_mc)));
+    if(alvo>t+0.005){ motivo=`classe ${classe}: limite +${(lim.acima*100).toFixed(0)}% sobre a BGT e a proposta estava ${pct(alvo/bgt-1)} → ${rf2.format(t)}`+(t<partida-0.005?' (BAIXA o preço — a regra geral não baixa sozinha: decisão humana)':''); alvo=t; regra=`acima do limite da classe ${classe}`; } }
+  return {alvo:+alvo.toFixed(2), regra, motivo};
+}
+function iaAlvoSiteBase(P, cod, partida, bgt, bgtBase, est, cob, custo, grupoTeste, sitOk){
   const r9=p=>iaR90(p,P);
   const ref=+partida, teto=r9(ref*(1+P.teto)), mc=p=>(0.85*p-1.3*(custo||0)-15)/p;
   if(!(bgt>0)) return {alvo:ref, regra:'sem BGT', motivo:'sem leitura da BGT ontem/hoje (concorrente sem o produto ou não rastreado): fica no preço de partida — decisão humana'};
@@ -6424,7 +6464,7 @@ async function ctrlIaRodar(out){
     const gt=CTRL_IA.teste[f.cod]?.grupo_teste||null;
     const sitOk=(f.mc_idx_30==null||f.mc_idx_30>=100)&&(f.mc_idx_s1==null||f.mc_idx_s1>=90);
     let reg, at;
-    if(R&&R.pronto){ reg=iaAlvoSite(P, f.cod, f.padrao, f.bgt, f.bgt30, f.estoque, f.cob, f.custo, gt, sitOk); at=iaAlvoAtac(P, f.cod, f.atac, f.bgt_b2b, f.bgt30_b2b, f.estoque, reg.alvo); }
+    if(R&&R.pronto){ reg=iaAlvoSite(P, f.cod, f.padrao, f.bgt, f.bgt30, f.estoque, f.cob, f.custo, gt, sitOk, f.classe); at=iaAlvoAtac(P, f.cod, f.atac, f.bgt_b2b, f.bgt30_b2b, f.estoque, reg.alvo); }
     else { reg={alvo:f.padrao, regra:'sem regra do grupo', motivo:'grupo sem regra pronta: a proposta inicial é manter; a IA sugere dentro das travas gerais'}; at={alvo:f.atac, motivo:'mantém (sem regra do grupo)'}; }
     const pr={site:+reg.alvo.toFixed(2), atac:at.alvo!=null?+(+at.alvo).toFixed(2):null, motivo:reg.motivo, motivo_atac:at.motivo, fatos:f};
     it.f=f; it.reg=reg; it.pr=pr; it.gt=gt; it.estado='ia'; ctrlIaPainelDesenha(out);
@@ -6461,9 +6501,9 @@ function ctrlIaPainelDesenha(out){
       const site=usaIa&&ia.site?ia.site:pr.site, atac=usaIa&&ia.atac?ia.atac:pr.atac;
       const difIa=ia.site&&Math.abs(ia.site-pr.site)>0.5 || (ia.atac&&pr.atac!=null&&Math.abs(ia.atac-pr.atac)>0.5);
       const mudaS=Math.abs(site-f.p_site)>0.005, mudaA=atac!=null&&f.atac!=null&&Math.abs(atac-f.atac)>0.005;
-      const av=[]; if(atac!=null&&atac>=site) av.push('atacado ≥ site'); if(mcS(site,f.custo)!=null&&mcS(site,f.custo)<0.30) av.push('MC site < 30%'); if(f.padrao&&site/f.padrao-1>0.205) av.push('acima do teto de +20%'); if(f.estoque<=0) av.push('sem estoque'); if(f.na_bf) av.push('🖤 ainda com BF na loja — o padrão novo vai pro cofre e a 🖤 reaplica');
+      const av=[]; if(atac!=null&&atac>=site) av.push('atacado ≥ site'); if(mcS(site,f.custo)!=null&&mcS(site,f.custo)<0.30) av.push('MC site < 30%'); if(f.padrao&&site/f.padrao-1>0.205) av.push('acima do teto de +20%'); if(f.estoque<=0) av.push('sem estoque'); if(it.m&&Math.abs((+it.m.p_site||0)-f.p_site)>0.005) av.push('preço do site mudou desde a rodada: hoje '+n(+it.m.p_site)); if(f.na_bf) av.push('🖤 ainda com BF na loja — o padrão novo vai pro cofre e a 🖤 reaplica');
       return `<div style="padding:8px 0;border-top:1px solid var(--hair);display:grid;grid-template-columns:minmax(220px,1.2fr) minmax(260px,1.6fr) minmax(260px,1.6fr) minmax(230px,1fr);gap:8px 14px;font-size:12.5px;${it.decisao?'opacity:.55':''}">
-        <div><b>${esc(it.cod)}</b> <span class="gr">${esc((f.descricao||'').slice(0,34))}</span><br><span class="chip" title="${esc(pr.motivo)}">${esc(it.reg.regra)}</span>${it.gt?` <span class="chip" style="color:var(--accent);border-color:var(--accent)">teste ${it.gt}</span>`:''}<br><span class="gr">est ${f.estoque} un · cob ${Math.min(f.cob,99).toFixed(1)} m · giro ${f.giro.toFixed(1)}/mês · ${f.views28} views</span><br><span class="gr">BGT ${n(f.bgt)}${f.bgt30?` (${p(f.bgt/f.bgt30-1)} em 30d)`:''} · atac ${n(f.bgt_b2b)}</span></div>
+        <div><b>${esc(it.cod)}</b> <span class="gr">${esc((f.descricao||'').slice(0,34))}</span>${it.quando?`<br><span class="gr" title="rodada registrada em ctrl_ia_runs">🕒 ${new Date(it.quando).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})} · ${esc((it.autor||'').split('@')[0].slice(0,28))}</span>`:''}<br><span class="chip" title="${esc(pr.motivo)}">${esc(it.reg.regra)}</span>${it.gt?` <span class="chip" style="color:var(--accent);border-color:var(--accent)">teste ${it.gt}</span>`:''}<br><span class="gr">est ${f.estoque} un · cob ${Math.min(f.cob,99).toFixed(1)} m · giro ${f.giro.toFixed(1)}/mês · ${f.views28} views</span><br><span class="gr">BGT ${n(f.bgt)}${f.bgt30?` (${p(f.bgt/f.bgt30-1)} em 30d)`:''} · atac ${n(f.bgt_b2b)}</span></div>
         <div><b>Site</b> ${n(f.p_site)}${f.na_bf?` <span class="gr">(loja ${n(f.hoje)} BF)</span>`:''} → <b style="color:${mudaS?(site>f.p_site?'var(--good)':'var(--crit)'):'var(--muted)'}">${n(site)}</b> <span class="gr">${mudaS?p(site/f.p_site-1)+' · ':''}${f.bgt?'vs BGT '+p(site/f.bgt-1)+' · ':''}MC ${mcS(site,f.custo)!=null?p(mcS(site,f.custo)):'—'}</span><br><span class="gr">${esc(pr.motivo)}</span>
           <br><b>Atacado</b> ${n(f.atac)} → <b style="color:${mudaA?'var(--good)':'var(--muted)'}">${n(atac)}</b> <span class="gr">${mudaA?p(atac/f.atac-1):'sem mudança'}${f.bgt_b2b&&atac?' · vs BGT '+p(atac/f.bgt_b2b-1):''}</span><br><span class="gr">${esc(pr.motivo_atac)}</span>
           ${av.length?`<br><span style="color:var(--crit);font-weight:700">⚠ ${esc(av.join(' · '))}</span>`:''}</div>
@@ -6500,10 +6540,20 @@ function ctrlIaPainelDesenha(out){
   document.querySelectorAll('[data-usa]').forEach(r=>r.onchange=()=>{ const [i,u]=r.dataset.usa.split('|'); L[+i].usa=u; ctrlIaPainelDesenha(out); });
   const todos=document.getElementById('sgIaTodos'); if(todos) todos.onclick=async()=>{ todos.disabled=true; let k=0; for(const it of L){ if(it.estado==='pronto'&&!it.decisao&&(it.ia||{}).veredito==='concordo'){ if(await confirma(it)) k++; } } ctrlIaPainelDesenha(out); if(k) renderSugestoes(); };
   const fechar=document.getElementById('sgIaFechar'); if(fechar) fechar.onclick=()=>{ CTRL_IA.painel=[]; box.innerHTML=''; };
+  // painel da fila: ordena por giro e sinaliza quantos vieram de fora (Claude)
+  // (os pendentes voltam ao abrir a CTRL de novo; para sumirem de vez, decida: confirmar / alterar / descartar)
+}
+function ctrlIaFilaPendentes(out){
+  const mapa={}; out.forEach(m=>mapa[m.cod]=m);
+  const L=Object.values(CTRL_IA.runs).filter(r=>r.decisao==='pendente'&&mapa[r.cod]&&r.proposta?.fatos&&(Date.now()-new Date(r.criado_em).getTime())<7*864e5);
+  if(!L.length) return false;
+  CTRL_IA.painel=L.sort((a,b)=>(mapa[b.cod]._giro||0)-(mapa[a.cod]._giro||0)).map(r=>({cod:r.cod, m:mapa[r.cod], estado:'pronto', f:r.proposta.fatos, pr:r.proposta, reg:{regra:r.regra, motivo:r.proposta.motivo}, ia:r.ia||{}, gt:r.grupo_teste, runId:r.id, usa:'regra', quando:r.criado_em, autor:r.autor}));
+  return true;
 }
 function ctrlIaInit(out){
   ctrlIaRegras(); ctrlIaN();
   const b=document.getElementById('sgIa'); if(b) b.onclick=()=>ctrlIaRodar(out);
+  if(!CTRL_IA.painel.length) ctrlIaFilaPendentes(out);   // 🧠 fila: rodadas sem decisão (suas ou do Claude) esperam no painel
   if(CTRL_IA.painel.length) ctrlIaPainelDesenha(out);   // painel sobrevive ao redesenho da lista
 }
 
