@@ -330,7 +330,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261201-232133';
+const BUILD='20261201-232812';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -6330,6 +6330,8 @@ const IA_PARAMS=[['teto','teto por degrau','% máximo de subida sobre o preço d
   ['classes.B.abaixo','classe B · máx. abaixo (%)','curva B: limite abaixo da BGT',100],['classes.B.acima','classe B · máx. acima (%)','curva B: limite acima da BGT',100],
   ['classes.C.abaixo','classe C · máx. abaixo (%)','curva C: limite abaixo da BGT',100],['classes.C.acima','classe C · máx. acima (%)','curva C: limite acima da BGT',100],
   ['classes.D.abaixo','classe D · máx. abaixo (%)','curva D: limite abaixo da BGT',100],['classes.D.acima','classe D · máx. acima (%)','curva D: limite acima da BGT',100],
+  ['sinal.mc_s1','seta vermelha: MC semana abaixo de (%)','seta do parecer: vermelha se a MC do site na última semana ficou abaixo deste % do ritmo anual',1],['sinal.mc_30','seta vermelha: MC 30d abaixo de (%)','seta do parecer: vermelha se a MC do site em 30 dias ficou abaixo deste % do ritmo anual',1],
+  ['sinal.roas_30','seta vermelha: ROAS MC 30d abaixo de','seta do parecer: vermelha se a MC do site ÷ Ads (30 dias, família) ficou abaixo disto',1],['sinal.lucro_30','seta vermelha: lucro 30d até (R$)','seta do parecer: vermelha se o lucro dos 3 canais em 30 dias ficou até este valor',1],
   ['centena_evitar','evitar até R$ acima da centena','truque de marketing: preço que cai até este tanto acima de uma centena (ex.: 200,90 · 201,90 · 202,90) desce para a centena −0,10 (199,90); −1 desliga',1],['suspeita','BGT suspeita acima de (%)','distância maior que isto = par errado, não decide',100]];
 const iaPget=(P,k)=>k.split('.').reduce((o,x)=>o?.[x],P); const iaPset=(P,k,v)=>{ const ks=k.split('.'); let o=P; for(const x of ks.slice(0,-1)){ o[x]=o[x]||{}; o=o[x]; } o[ks.at(-1)]=v; };
 function ctrlIaRegras(){
@@ -6526,6 +6528,45 @@ async function ctrlIaRodar(out){
 }
 /* --- parecer logo ABAIXO de cada produto na tabela da CTRL (CEO 02/12/26: "mantenha a CTRL como sempre foi; a parte
    inteligente fica abaixo de cada produto, se a pessoa pediu RODAR A INTELIGÊNCIA — se não pediu, não tem") --- */
+/* --- seta grande no parecer (CEO 02/12/26): COR = saúde do produto (vermelha se vendeu pouco ou tem sinal ruim, senão verde);
+   DIREÇÃO = o que a avaliação faz com o preço (sobe ▲, desce ▼, mantém =). Régua editável em params.sinal do grupo. --- */
+const IA_SINAL_PADRAO={mc_s1:70, mc_30:90, roas_30:2, lucro_30:0};
+function ctrlIaSinal(it){
+  const cod=it.cod, m=it.m||{}, g=m.grupo||it.f?.grupo;
+  const P={...IA_SINAL_PADRAO, ...(CTRL_IA.regras[g]?.params?.sinal||{})};
+  const r=st.mcAll?.[cod+'|002'], rel=typeof mcRel==='function'?mcRel:()=>null;
+  const s1=r?rel(r.sem1,7,r.mc365):null, d30=r?rel(r.mc30,30,r.mc365):null;
+  let mc30=0,a30=0; [cod,...(st.famPai?.[cod]||[])].forEach(c=>{ const x=st.mcAll?.[c+'|002'], aj=st.adsJan?.[c]; if(x) mc30+=+x.mc30||0; if(aj) a30+=+aj.ads30||0; });
+  const roas=a30>0?mc30/a30:null, l30=m._lucro30??null;
+  const pc=v=>v==null?'—':Math.round(v)+'%', n1=v=>v==null?'—':v.toFixed(1).replace('.',',');
+  const ruins=[];
+  if(d30!=null&&d30<P.mc_30) ruins.push(`MC 30d ${pc(d30)} do ritmo`);
+  if(s1!=null&&s1<P.mc_s1) ruins.push(`MC semana ${pc(s1)}`);
+  if(roas!=null&&roas<P.roas_30) ruins.push(`ROAS MC ${n1(roas)}`);
+  if(l30!=null&&l30<=P.lucro_30) ruins.push(l30<0?'lucro 30d negativo':'sem lucro em 30d');
+  if(l30==null&&!(+m._giro>0)) ruins.push('sem venda');
+  const det=`Régua da seta (editável em ✏️ regras do grupo): MC site semana ${pc(s1)} — vermelha abaixo de ${P.mc_s1}% · MC site 30d ${pc(d30)} — abaixo de ${P.mc_30}% · ROAS MC 30d ${n1(roas)} (família) — abaixo de ${P.roas_30} · lucro 3 canais 30d ${l30!=null?rf2.format(l30):'—'} — até ${rf2.format(P.lucro_30)}`;
+  return {ruim:ruins.length>0, ruins, det};
+}
+function ctrlIaDirecao(it){
+  const f=it.f||{}, pr=it.pr||{}, ia=it.ia||{}, usaIa=it.usa==='ia';
+  const site=usaIa&&ia.site?ia.site:pr.site, atac=usaIa&&ia.atac?ia.atac:pr.atac;
+  let v=0, canal='site';
+  if(site!=null&&f.p_site>0&&Math.abs(site-f.p_site)>0.005) v=site/f.p_site-1;
+  else if(atac!=null&&f.atac>0&&Math.abs(atac-f.atac)>0.005){ v=atac/f.atac-1; canal='atacado'; }
+  return {v, canal, dir:v>0?'sobe':v<0?'desce':'mantém'};
+}
+function ctrlIaSeta(it){
+  const s=ctrlIaSinal(it), d=ctrlIaDirecao(it), cor=s.ruim?'var(--crit)':'var(--good)';
+  const svg=d.dir==='mantém'
+    ?`<svg width="46" height="46" viewBox="0 0 46 46" aria-hidden="true"><rect x="4" y="12" width="38" height="8" rx="2" fill="${cor}"/><rect x="4" y="26" width="38" height="8" rx="2" fill="${cor}"/></svg>`
+    :`<svg width="46" height="54" viewBox="0 0 46 54" aria-hidden="true"${d.dir==='desce'?' style="transform:rotate(180deg)"':''}><path d="M23 2 L44 27 H31 V52 H15 V27 H2 Z" fill="${cor}"/></svg>`;
+  const pct=(d.v>0?'+':'')+(d.v*100).toFixed(0)+'%';
+  const tip=(s.ruim?'VERMELHA — '+s.ruins.join(' · '):'VERDE — nenhum sinal ruim')+'\n'+s.det+'\nDireção: '+(d.dir==='mantém'?'preço mantido':d.dir+' '+pct+(d.canal==='atacado'?' no atacado (site sem mudança)':' no site'));
+  return `<div title="${esc(tip)}" style="text-align:center;cursor:help;padding-top:2px">${svg}
+    <div style="font-weight:800;color:${cor};font-size:12.5px;line-height:1.2;margin-top:2px">${d.dir==='mantém'?'mantém':d.dir+' '+pct}${d.canal==='atacado'&&d.dir!=='mantém'?'<br><span style="font-weight:600;font-size:11px">no atacado</span>':''}</div>
+    <div style="font-size:11px;color:${cor};line-height:1.25;margin-top:3px">${s.ruim?esc(s.ruins.slice(0,2).join(' · ')):'sinais bons'}</div></div>`;
+}
 function ctrlIaItemDeRun(r, m){
   return {cod:r.cod, m, estado:'pronto', f:r.proposta.fatos, pr:r.proposta, reg:{regra:r.regra, motivo:r.proposta.motivo}, ia:r.ia||{}, gt:r.grupo_teste, runId:r.id, usa:'regra', quando:r.criado_em, autor:r.autor};
 }
@@ -6570,7 +6611,7 @@ function ctrlIaSubTr(it){
         <button class="btn" data-iaok="1" style="padding:6px 12px;font-size:12.5px" title="vira ação de preço (site${mudaA?' + atacado':''}) na fila de revisão — igual ao Aprovar selecionados">✅ Confirmar</button>
         <button data-iaalt="1" style="padding:6px 10px;font-size:12.5px;border:1px solid var(--accent);color:var(--accent);border-radius:9px;font-weight:700" title="abre o extrato 📊 com o preço proposto nas caixas — você ajusta e envia de lá">✏️ Alterar</button>
         <button data-iano="1" style="padding:6px 10px;font-size:12.5px;border:1px solid var(--hair);border-radius:9px;color:var(--muted)">✖ Descartar</button></div>`:'<div></div>';
-    corpo=`<div style="display:grid;grid-template-columns:minmax(320px,1.3fr) minmax(300px,1.3fr) 130px;gap:6px 18px">${colRegra}${colIa}${colBtn}</div>`;
+    corpo=`<div style="display:grid;grid-template-columns:100px minmax(300px,1.25fr) minmax(300px,1.3fr) 130px;gap:6px 16px">${ctrlIaSeta(it)}${colRegra}${colIa}${colBtn}</div>`;
   }
   tr.innerHTML=`<td style="border-left:3px solid var(--crit);padding:0"></td><td colspan="${Math.max(1,nc-1)}" style="padding:6px 8px 10px;text-align:left;white-space:normal;background:color-mix(in srgb, var(--crit) 3%, var(--surface))"><div style="position:sticky;left:50px;width:${larg}px;font-size:12.5px;line-height:1.45;${it.decisao?'opacity:.6':''}">${corpo}</div></td>`;
   const ok=tr.querySelector('[data-iaok]'); if(ok) ok.onclick=async()=>{ ok.disabled=true; if(await ctrlIaConfirma(it)){ ctrlIaLinha(it.cod); ctrlIaBarra(); } else ok.disabled=false; };
