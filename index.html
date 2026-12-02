@@ -330,7 +330,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261201-225602';
+const BUILD='20261201-230443';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -6274,7 +6274,7 @@ function ctrlIaBadge(cod){
   if(t) h+=` <span class="chip" style="border-color:var(--accent);color:var(--accent);font-weight:700;padding:1px 6px" title="grupo de TESTE da regra (acima da BGT): ${pA!=null?'+'+(pA*100).toFixed(0)+'%':'—'} sobre a BGT · definido ${new Date(t.definido_em).toLocaleDateString('pt-BR')}">teste ${esc(t.grupo_teste)}</span>`;
   if(r){ const ia=r.ia||{}, dc={pendente:'var(--warn)',confirmado:'var(--good)',alterado:'var(--accent)',descartado:'var(--muted)'}[r.decisao]||'var(--muted)';
     h+=` <span class="chip" style="padding:1px 6px;color:${dc};border-color:${dc}" title="última rodada da inteligência: ${new Date(r.criado_em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})} · regra ${esc(r.regra||'')} · IA ${esc(ia.veredito||'—')} · ${esc(r.decisao)}">🧠 ${new Date(r.criado_em).toLocaleDateString('pt-BR').slice(0,5)} · ${esc(r.decisao)}</span>`; }
-  if(CTRL_IA.gatilho[cod]) h+=` <span class="chip" style="padding:1px 6px;color:var(--crit);border-color:var(--crit);font-weight:700" title="voltou à fila antes dos 7 dias: um gatilho disparou desde a última rodada da inteligência">🔔 rever: ${esc(CTRL_IA.gatilho[cod])}</span>`;
+  if(CTRL_IA.gatilho[cod]) h+=` <span class="chip" style="padding:1px 6px;color:var(--crit);border-color:var(--crit);font-weight:700" title="voltou à fila antes dos 7 dias: o gatilho compara a última rodada da inteligência${CTRL_IA.runs[cod]?' ('+new Date(CTRL_IA.runs[cod].criado_em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+')':''} com os dados de hoje">🔔 rever: ${esc(CTRL_IA.gatilho[cod])}</span>`;
   return h;
 }
 /* --- funil (CEO 02/12/26): produto rodado pela inteligência sai do 🎯 como um revisado (view revisao_pendente: 7 dias E +200 views)
@@ -6282,17 +6282,23 @@ function ctrlIaBadge(cod){
    Rodada ainda 'pendente' (sem decisão) fica fora do 🎯 e aparece no painel 🧠 para decidir. --- */
 function ctrlIaGatilho(m, r){
   const f0=r?.proposta?.fatos; if(!f0) return null; const f=ctrlIaFatos(m); const out=[];
-  const pct=v=>(v>0?'+':'')+(v*100).toFixed(0)+'%';
-  if(f0.bgt&&f.bgt){ const v=f.bgt/f0.bgt-1; if(Math.abs(v)>=0.02) out.push(`BGT ${rf2.format(f0.bgt)}→${rf2.format(f.bgt)} (${pct(v)})`); }
-  else if(f0.bgt&&!f.bgt) out.push('BGT saiu do ar'); else if(!f0.bgt&&f.bgt) out.push('BGT voltou: '+rf2.format(f.bgt));
-  if(f0.cob!=null&&f.cob!=null&&((f0.cob<0.5)!==(f.cob<0.5))) out.push(`folga ${Math.min(f0.cob,99).toFixed(1)}→${Math.min(f.cob,99).toFixed(1)} mês`);
+  const pct=v=>(v>0?'+':'')+(v*100).toFixed(0)+'%', d2=v=>Math.min(v,99).toFixed(2).replace('.',','), dm=d=>d?new Date(d+'T12:00:00').toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'}):'—';
+  // BGT da rodada só conta se estava NO AR na hora (lida até 2 dias antes). Rodadas de antes de 01/12 22h gravavam o último preço
+  // de todos os tempos — sem esta trava, produto que já estava fora do ar há semanas disparava "saiu do ar" (CEO 02/12/26).
+  const lim=new Date(new Date(r.criado_em).getTime()-2*864e5).toISOString().slice(0,10);
+  const bgt0=f0.bgt&&f0.bgt_data&&f0.bgt_data>=lim?f0.bgt:null;
+  if(bgt0&&f.bgt){ const v=f.bgt/bgt0-1; if(Math.abs(v)>=0.02) out.push(`BGT ${rf2.format(bgt0)}→${rf2.format(f.bgt)} (${pct(v)})`); }
+  else if(bgt0&&!f.bgt) out.push(`BGT saiu do ar (estava ${rf2.format(bgt0)} na rodada; última leitura ${dm(f.bgt_fora_desde)})`);
+  else if(!bgt0&&f.bgt) out.push('BGT voltou: '+rf2.format(f.bgt));
+  if(f0.cob!=null&&f.cob!=null&&((f0.cob<0.5)!==(f.cob<0.5))) out.push(`folga ${d2(f0.cob)}→${d2(f.cob)} mês (${f0.estoque??'—'}→${f.estoque} un)`);
   for(const [k,lb] of [['mc_idx_s1','MC s1'],['mc_idx_30','MC 30d']]){ const a=f0[k], b=f[k]; if(a!=null&&b!=null&&a>=100&&b<100) out.push(`${lb} ${a.toFixed(0)}%→${b.toFixed(0)}%`); }
   return out.length?out.join(' · '):null;
 }
 function ctrlIaFunil(ocultosMov, out){
   CTRL_IA.gatilho={};
   for(const m of out){ const r=CTRL_IA.runs[m.cod]; if(!r) continue;
-    if(r.decisao==='pendente'){ ocultosMov[m.cod]=ocultosMov[m.cod]||{cod:m.cod, mov_em:r.criado_em, views_desde:0}; ocultosMov[m.cod].ia='pendente'; continue; }
+    if(r.decisao==='pendente'){ if((Date.now()-new Date(r.criado_em).getTime())>=7*864e5) continue;
+      ocultosMov[m.cod]=ocultosMov[m.cod]||{cod:m.cod, mov_em:r.criado_em, views_desde:0}; ocultosMov[m.cod].ia='pendente'; continue; }
     if(!ocultosMov[m.cod]) continue;
     const g=ctrlIaGatilho(m, r); if(g){ delete ocultosMov[m.cod]; CTRL_IA.gatilho[m.cod]=g; }
   }
