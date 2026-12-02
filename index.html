@@ -330,7 +330,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261201-201518';
+const BUILD='20261201-203020';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -6280,7 +6280,7 @@ function ctrlIaBgtDelta(cod){
 function ctrlIaN(){ const n=document.getElementById('sgIaN'); if(n) n.textContent=st.sgSel?.size||0; }
 const IA_PARAMS=[['teto','teto por degrau','% máximo de subida sobre o preço de partida numa revisão',100],['folga_min','folga mín. (R$)','abaixo da BGT: quantos reais no mínimo abaixo dela',1],['folga_max','folga máx. (R$)','abaixo da BGT: quantos reais no máximo abaixo dela (a folga é fixa por produto, dentro desta faixa)',1],
   ['acima.A','grupo A (% s/ BGT)','alvo do grupo de teste A acima da BGT',100],['acima.B','grupo B (% s/ BGT)','alvo do grupo de teste B acima da BGT',100],['fracao_alta','fração da alta (%)','quanto da alta abrupta da BGT acompanhamos',100],['abrupto','alta abrupta a partir de (%)','variação da BGT em 30 dias que conta como abrupta',100],
-  ['piso_mc','piso de MC site (%)','margem mínima no site; abaixo disso a regra não desce',100],['cob_colar','cobertura p/ ficar abaixo (meses)','a partir desta cobertura fica sempre abaixo da BGT',1],['manter','manter a partir de (% s/ BGT)','padrão já este tanto acima da BGT: fica',100],['suspeita','BGT suspeita acima de (%)','distância maior que isto = par errado, não decide',100]];
+  ['piso_mc','piso de MC site (%)','margem mínima no site; abaixo disso a regra não desce',100],['cob_colar','cobertura p/ ficar abaixo (meses)','a partir desta cobertura fica sempre abaixo da BGT',1],['manter','manter a partir de (% s/ BGT)','padrão já este tanto acima da BGT: fica',100],['centena_evitar','evitar até R$ acima da centena','truque de marketing: preço que cai até este tanto acima de uma centena (ex.: 200,90 · 201,90 · 202,90) desce para a centena −0,10 (199,90); −1 desliga',1],['suspeita','BGT suspeita acima de (%)','distância maior que isto = par errado, não decide',100]];
 const iaPget=(P,k)=>k.split('.').reduce((o,x)=>o?.[x],P); const iaPset=(P,k,v)=>{ const ks=k.split('.'); let o=P; for(const x of ks.slice(0,-1)){ o[x]=o[x]||{}; o=o[x]; } o[ks.at(-1)]=v; };
 function ctrlIaRegras(){
   const box=document.getElementById('sgIaRegras'); if(!box) return;
@@ -6302,7 +6302,7 @@ function ctrlIaRegras(){
 }
 function ctrlIaEditaRegras(g){
   const box=document.getElementById('sgIaRegras'); if(!box) return;
-  const r=CTRL_IA.regras[g]||{grupo:g, titulo:'', regras:'', pronto:false, params:{teto:.20, folga_min:1, folga_max:5, acima:{A:.10,B:.17}, fracao_alta:.70, abrupto:.10, piso_mc:.30, cob_colar:12, manter:.20, suspeita:.60}};
+  const r=CTRL_IA.regras[g]||{grupo:g, titulo:'', regras:'', pronto:false, params:{teto:.20, folga_min:1, folga_max:5, acima:{A:.10,B:.17}, fracao_alta:.70, abrupto:.10, piso_mc:.30, cob_colar:12, manter:.20, suspeita:.60, centena_evitar:2}};
   const P=JSON.parse(JSON.stringify(r.params||{}));
   box.innerHTML=`<div class="tablecard" style="padding:10px 14px;margin:0 0 10px;font-size:12.5px;border-color:var(--accent)">
     <b>✏️ Regras de ${esc(g)}</b> <span class="gr">— o TEXTO vai inteiro para a IA em cada rodada (escreva como falaria com um analista, uma regra por linha). Os NÚMEROS são os que o motor usa para calcular a proposta inicial; mude os dois juntos para texto e cálculo dizerem a mesma coisa.</span>
@@ -6324,14 +6324,18 @@ function ctrlIaEditaRegras(g){
 }
 
 /* --- regra do plano v2 (porte de precificador/pauto_regra.py) --- */
-function iaR90(p){ const f=Math.floor(p); return f+0.9<=p+1e-9 ? +(f+0.9).toFixed(2) : +(f-0.1).toFixed(2); }
+function iaR90(p,P){ const f=Math.floor(p); let v=f+0.9<=p+1e-9 ? f+0.9 : f-0.1;
+  // truque de marketing (CEO 01/12/26): nunca deixar o preço só 1–2 reais acima da centena — 200,90 / 201,90 / 202,90 viram 199,90
+  const lim=P?.centena_evitar??2; if(lim>=0&&v>=100){ const m=Math.floor(v)%100; if(m<=lim) v=Math.floor(v/100)*100-0.1; }
+  return +v.toFixed(2); }
 function iaOffset(cod,P){ let h=2166136261; for(const ch of cod){ h^=ch.charCodeAt(0); h=Math.imul(h,16777619)>>>0; } const mn=Math.max(0,Math.round(P?.folga_min??1)), mx=Math.max(mn+1,Math.round(P?.folga_max??5)); return mn+(h%(mx-mn)); }
 function iaAlvoSite(P, cod, partida, bgt, bgtBase, est, cob, custo, grupoTeste, sitOk){
-  const ref=+partida, teto=iaR90(ref*(1+P.teto)), mc=p=>(0.85*p-1.3*(custo||0)-15)/p;
+  const r9=p=>iaR90(p,P);
+  const ref=+partida, teto=r9(ref*(1+P.teto)), mc=p=>(0.85*p-1.3*(custo||0)-15)/p;
   if(!(bgt>0)) return {alvo:ref, regra:'sem BGT', motivo:'sem leitura da BGT: fica no preço de partida'};
-  const gap=ref/bgt-1; let col=iaR90(bgt-iaOffset(cod,P));
+  const gap=ref/bgt-1; let col=r9(bgt-iaOffset(cod,P));
   const subiu=bgtBase>0?bgt/bgtBase-1:0;
-  if(subiu>=P.abrupto) col=Math.min(col, iaR90(ref+P.fracao_alta*(bgt-bgtBase)));
+  if(subiu>=P.abrupto) col=Math.min(col, r9(ref+P.fracao_alta*(bgt-bgtBase)));
   col=Math.min(col, teto);
   const pct=v=>(v>0?'+':'')+(v*100).toFixed(0)+'%';
   if(Math.abs(gap)>P.suspeita) return {alvo:ref, regra:'revisar BGT', motivo:`distância de ${pct(gap)}: o par da BGT deve ser outro produto`};
@@ -6342,8 +6346,8 @@ function iaAlvoSite(P, cod, partida, bgt, bgtBase, est, cob, custo, grupoTeste, 
     return {alvo:ref, regra:'manter', motivo:'estoque sobrando, mas ficar abaixo da BGT não dá margem de 30%'};
   }
   if(grupoTeste&&P.acima?.[grupoTeste]!=null){
-    const p=Math.min(iaR90(bgt*(1+P.acima[grupoTeste])), teto); const alvo=p>ref?p:ref;
-    let motivo=(cob!=null&&cob<1?`cobertura ${cob.toFixed(1)} mês: vai faltar`:(!sitOk?'lucro abaixo do ritmo':'grupo de teste'))+`; grupo ${grupoTeste} = +${(P.acima[grupoTeste]*100).toFixed(0)}% sobre a BGT`+(p===teto&&iaR90(bgt*(1+P.acima[grupoTeste]))>teto?' (limitado ao teto de +20%)':'');
+    const p=Math.min(r9(bgt*(1+P.acima[grupoTeste])), teto); const alvo=p>ref?p:ref;
+    let motivo=(cob!=null&&cob<1?`cobertura ${cob.toFixed(1)} mês: vai faltar`:(!sitOk?'lucro abaixo do ritmo':'grupo de teste'))+`; grupo ${grupoTeste} = +${(P.acima[grupoTeste]*100).toFixed(0)}% sobre a BGT`+(p===teto&&r9(bgt*(1+P.acima[grupoTeste]))>teto?' (limitado ao teto de +20%)':'');
     if(p<=ref) motivo+=' — a partida já está acima disso: fica';
     return {alvo, regra:'acima da BGT · teste '+grupoTeste, motivo};
   }
@@ -6352,13 +6356,14 @@ function iaAlvoSite(P, cod, partida, bgt, bgtBase, est, cob, custo, grupoTeste, 
   return {alvo:ref, regra:'abaixo da BGT', motivo:'já abaixo da BGT na distância certa: fica'};
 }
 function iaAlvoAtac(P, cod, at, bb, bbBase, est, siteAlvo){
+  const r9=p=>iaR90(p,P);
   if(at==null) return {alvo:null, motivo:'sem preço de atacado'};
   at=+at; if(!(est>0)) return {alvo:at, motivo:'sem estoque: não mexer'};
   if(!(bb>0)) return {alvo:at, motivo:'sem BGT atacado: fica'};
   if(Math.abs(at/bb-1)>P.suspeita) return {alvo:at, motivo:'BGT atacado suspeita (>60%)'};
-  let cand=iaR90(bb-iaOffset(cod,P)); const sb_=bbBase>0?bb/bbBase-1:0;
-  if(sb_>=P.abrupto) cand=Math.min(cand, iaR90(at+P.fracao_alta*(bb-bbBase)));
-  cand=Math.min(cand, iaR90(at*(1+P.teto)));
+  let cand=r9(bb-iaOffset(cod,P)); const sb_=bbBase>0?bb/bbBase-1:0;
+  if(sb_>=P.abrupto) cand=Math.min(cand, r9(at+P.fracao_alta*(bb-bbBase)));
+  cand=Math.min(cand, r9(at*(1+P.teto)));
   if(siteAlvo&&cand>=siteAlvo) cand=Math.max(at, Math.floor(siteAlvo-5)+0.9);
   if(cand>at+0.005) return {alvo:+cand.toFixed(2), motivo:`BGT atacado ${rf2.format(bb)} (${(sb_>0?'+':'')+(sb_*100).toFixed(0)}% em 30d): sobe para R$ ${iaOffset(cod,P)} abaixo`+(sb_>=P.abrupto?' (70% da alta)':'')};
   if(at>bb) return {alvo:at, motivo:`já ${((at/bb-1)*100).toFixed(0)}% acima da BGT atacado: fica`};
