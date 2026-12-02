@@ -330,7 +330,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261201-222536';
+const BUILD='20261201-222725';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -6370,7 +6370,8 @@ function iaAlvoSite(P, cod, partida, bgt, bgtBase, est, cob, custo, grupoTeste, 
   const lim=P.classes?.[classe]; if(!lim||!(bgt>0)||!(est>0)||r.regra==='revisar BGT') return r;
   const r9=p=>iaR90(p,P), mc=p=>(0.85*p-1.3*(custo||0)-15)/p, pct=v=>(v>0?'+':'')+(v*100).toFixed(0)+'%';
   let alvo=r.alvo, regra=r.regra, motivo=r.motivo;
-  if(lim.abaixo!=null){ const piso=r9(bgt*(1-lim.abaixo)); if(alvo<piso-0.005){ alvo=piso; regra+=` · piso da classe ${classe}`; motivo+=` | classe ${classe}: no máximo ${pct(-lim.abaixo)} vs BGT → ${rf2.format(piso)}`; } }
+  if(lim.abaixo!=null){ const piso=Math.min(r9(bgt*(1-lim.abaixo)), r9(partida*(1+P.teto)));   // o piso da classe respeita o teto do degrau
+    if(alvo<piso-0.005){ alvo=piso; regra+=` · piso da classe ${classe}`; motivo+=` | classe ${classe}: no máximo ${pct(-lim.abaixo)} vs BGT → ${rf2.format(piso)}`; } }
   if(lim.acima!=null){ let t=r9(bgt*(1+lim.acima)); if(mc(t)<P.piso_mc) t=Math.max(t, r9((1.3*(custo||0)+15)/(0.85-P.piso_mc)));
     if(alvo>t+0.005){ motivo=`classe ${classe}: limite +${(lim.acima*100).toFixed(0)}% sobre a BGT e a proposta estava ${pct(alvo/bgt-1)} → ${rf2.format(t)}`+(t<partida-0.005?' (BAIXA o preço — a regra geral não baixa sozinha: decisão humana)':''); alvo=t; regra=`acima do limite da classe ${classe}`; } }
   return {alvo:+alvo.toFixed(2), regra, motivo};
