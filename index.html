@@ -330,7 +330,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261202-123156';
+const BUILD='20261202-130346';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -6560,7 +6560,7 @@ function ctrlIaPergunta(f, reg, pr){
     `Lucro total (3 canais) última semana ${n(f.lucro_s1)}, 30d ${n(f.lucro_30)}. MC 002 vs ritmo anual: s1 ${f.mc_idx_s1!=null?f.mc_idx_s1.toFixed(0)+'%':'—'} · 30d ${f.mc_idx_30!=null?f.mc_idx_30.toFixed(0)+'%':'—'}. Ads 30d ${n(f.ads30)}. Geração ${f.geracao||'—'}, curva ${f.classe||'—'}. Markup hoje ${f.mk_site?(+f.mk_site).toFixed(2):'—'} (alvo da CTRL ${f.alvo_mk?(+f.alvo_mk).toFixed(2):'—'}).\n`+
     (ctrlIaHistTexto(f)?ctrlIaHistTexto(f)+'\n':'')+
     `PROPOSTA DA REGRA: site à vista ${n(pr.site)} (${f.hoje?p(pr.site/f.hoje-1):'—'} vs hoje, ${f.bgt?p(pr.site/f.bgt-1):'—'} vs BGT) — '${reg.regra}': ${reg.motivo}. Atacado ${n(pr.atac)} (${pr.motivo_atac}).${CTRL_IA.teste[f.cod]?` Produto no GRUPO DE TESTE ${CTRL_IA.teste[f.cod].grupo_teste}.`:''}\n\n`+
-    `Você conhece os dados completos deste produto (histórico de preços, vendas mensais, fase, trânsito, ações anteriores). O SEU PREÇO É A RECOMENDAÇÃO FINAL que vai para o CEO (ele só confirma ou altera): decida você se o produto fica no preço da BF, sobe ou desce. A proposta da regra já aplicou a decisão de saída da BF (venda × grupo, folga, saldo, MC e markup); concorde se estiver certa ou ajuste com motivo forte nos dados. Travas que o seu preço precisa respeitar, senão o sistema descarta e fica a regra: MC do site acima do piso, no máximo o teto por degrau sobre o preço de hoje, dentro dos limites da curva frente à BGT e atacado abaixo do site. Se o produto acabou de sair do desconto, compare com o preço da semana passada, não só com o de hoje — 'manter' hoje já é uma alta para o cliente. Manter o preço da BF faz sentido quando vendeu claramente mais que o grupo, tem estoque sobrando e a margem aguenta; nesse caso comece o MOTIVO com 'manter o preço da BF'. Se o produto está em grupo de teste, só mude com motivo forte.`+
+    `Você conhece os dados completos deste produto (histórico de preços, vendas mensais, fase, trânsito, ações anteriores). O SEU PREÇO É A RECOMENDAÇÃO FINAL que vai para o CEO (ele só confirma ou altera): decida você se o produto fica no preço da BF, sobe ou desce. ${f.na_bf?'O produto AINDA está com o desconto da BF na loja: o preço que você der vira o preço CHEIO (padrão) e a BF continua descontando por cima até a saída da BF. ':f.hist?.bf&&!f.hist.bf.ativo?'A proposta já aplicou a decisão de saída da BF (venda × grupo, folga, saldo, MC e markup); concorde se estiver certa ou ajuste com motivo forte nos dados. ':''}Travas que o seu preço precisa respeitar, senão o sistema descarta e fica a proposta: MC do site acima do piso, no máximo o teto por degrau sobre o preço de hoje${CTRL_IA.regras[f.grupo]?.params?.classes?', dentro dos limites da curva frente à BGT':''} e atacado abaixo do site. Se o produto acabou de sair do desconto, compare com o preço da semana passada, não só com o de hoje — 'manter' hoje já é uma alta para o cliente. Manter o preço da BF faz sentido quando vendeu claramente mais que o grupo, tem estoque sobrando e a margem aguenta; nesse caso comece o MOTIVO com 'manter o preço da BF'. Se o produto está em grupo de teste, só mude com motivo forte.`+
     `Responda EXATAMENTE neste formato, 5 linhas:\nVEREDITO: concordo | ajustar | não mexer\nSITE: <preço à vista em R$>\nATACADO: <preço em R$>\nMOTIVO: <até 2 frases, com números>\nRISCO: <1 frase: o que vigiar>`;
 }
 function ctrlIaParse(t){
@@ -6649,6 +6649,16 @@ async function ctrlIaHistCarrega(itens){
     falta.forEach(m=>{ CTRL_IA.hist[m.cod]=ctrlIaHistMonta(P[m.cod], V[m.cod], G[m.grupo], +m.custo||0); });
   }catch(e){ console.warn('ctrl_ia hist:', e); }
 }
+/* --- proposta da regra para um produto — a MESMA conta no botão vermelho e no runner por fora (ctrl_ia_fila.mjs).
+   Grupo sem regra pronta: parte do preço cheio e, se o produto acabou de sair da BF, já decide manter o preço da BF ou voltar
+   ao cheio (CEO 02/12/26: "você escolhe — checa venda, folga, saldo, markup"; saída da BF das baterias marca por marca). --- */
+function ctrlIaProposta(f, gt, sitOk){
+  const R=CTRL_IA.regras[f.grupo], P=ctrlIaParams(f.grupo);
+  let reg, at;
+  if(R&&R.pronto){ reg=iaAlvoSite(P, f.cod, f.padrao, f.bgt, f.bgt30, f.estoque, f.cob, f.custo, gt, sitOk, f.classe, f); at=iaAlvoAtac(P, f.cod, f.atac, f.bgt_b2b, f.bgt30_b2b, f.estoque, reg.alvo); }
+  else { reg=iaSaidaBf(P, f, {alvo:+f.padrao||+f.p_site, regra:'sem regra do grupo', motivo:'grupo sem regra pronta: parte do preço cheio; a IA sugere dentro das travas gerais'}); at={alvo:f.atac, motivo:'mantém (sem regra do grupo)'}; }
+  return {reg, at, pr:{site:+(+reg.alvo).toFixed(2), atac:at.alvo!=null?+(+at.alvo).toFixed(2):null, motivo:reg.motivo, motivo_atac:at.motivo, fatos:f, versao:IA_VERSAO}};
+}
 async function ctrlIaRodar(out, lista){
   if(CTRL_IA.rodando) return;
   let cods=lista||[...(st.sgSel||[])];
@@ -6673,13 +6683,9 @@ async function ctrlIaRodar(out, lista){
   let feitos=0;
   const um=async it=>{
     const m=it.m, f=ctrlIaFatos(m), R=CTRL_IA.regras[f.grupo];
-    const P=ctrlIaParams(f.grupo);
     const gt=CTRL_IA.teste[f.cod]?.grupo_teste||null;
     const sitOk=(f.mc_idx_30==null||f.mc_idx_30>=100)&&(f.mc_idx_s1==null||f.mc_idx_s1>=90);
-    let reg, at;
-    if(R&&R.pronto){ reg=iaAlvoSite(P, f.cod, f.padrao, f.bgt, f.bgt30, f.estoque, f.cob, f.custo, gt, sitOk, f.classe, f); at=iaAlvoAtac(P, f.cod, f.atac, f.bgt_b2b, f.bgt30_b2b, f.estoque, reg.alvo); }
-    else { reg={alvo:f.padrao, regra:'sem regra do grupo', motivo:'grupo sem regra pronta: a proposta inicial é manter; a IA sugere dentro das travas gerais'}; at={alvo:f.atac, motivo:'mantém (sem regra do grupo)'}; }
-    const pr={site:+reg.alvo.toFixed(2), atac:at.alvo!=null?+(+at.alvo).toFixed(2):null, motivo:reg.motivo, motivo_atac:at.motivo, fatos:f, versao:IA_VERSAO};
+    const {reg, at, pr}=ctrlIaProposta(f, gt, sitOk);   // mesma conta do runner por fora
     it.f=f; it.reg=reg; it.pr=pr; it.gt=gt; it.estado='ia'; ctrlIaLinha(it.cod);
     let ia;
     try{
