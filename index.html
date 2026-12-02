@@ -330,7 +330,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261201-223108';
+const BUILD='20261201-224036';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -6493,7 +6493,7 @@ function ctrlIaPainelDesenha(out){
   const mcS=(x,c)=>x>0&&c!=null?(0.85*x-1.3*c-15)/x:null;
   const prontos=L.filter(x=>x.estado==='pronto'&&!x.decisao).length;
   box.innerHTML=`<div class="tablecard" style="padding:10px 14px;margin:0 0 12px;border-color:var(--crit)">
-    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px"><b>🧠 Resultado da inteligência</b> <span class="gr">${L.length} produto(s) · ${prontos} aguardando sua decisão</span>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px"><b>🧠 ${L.some(x=>x.fila)?'Fila da inteligência — rodadas aguardando sua decisão':'Resultado da inteligência'}</b> <span class="gr">${L.length} produto(s) · ${prontos} aguardando sua decisão${L.some(x=>x.fila)?` · ${L.filter(x=>(x.autor||'').startsWith('claude')).length} rodada(s) do Claude, ${L.filter(x=>!(x.autor||'').startsWith('claude')).length} sua(s) sem decisão · curvas ${['A','B','C','D'].map(c=>{const k=L.filter(x=>x.m?._classe===c).length;return k?c+':'+k:'';}).filter(Boolean).join(' ')}`:''}</span>
       ${prontos>1?`<button class="btn" id="sgIaTodos" style="padding:5px 14px;font-size:12px">✅ confirmar todos os que concordam</button>`:''}
       <button id="sgIaFechar" style="margin-left:auto;border:1px solid var(--hair);border-radius:6px;padding:3px 10px;font-size:12px">fechar painel</button></div>
     ${L.map((it,i)=>{
@@ -6504,7 +6504,7 @@ function ctrlIaPainelDesenha(out){
       const mudaS=Math.abs(site-f.p_site)>0.005, mudaA=atac!=null&&f.atac!=null&&Math.abs(atac-f.atac)>0.005;
       const av=[]; if(atac!=null&&atac>=site) av.push('atacado ≥ site'); if(mcS(site,f.custo)!=null&&mcS(site,f.custo)<0.30) av.push('MC site < 30%'); if(f.padrao&&site/f.padrao-1>0.205) av.push('acima do teto de +20%'); if(f.estoque<=0) av.push('sem estoque'); if(it.m&&Math.abs((+it.m.p_site||0)-f.p_site)>0.005) av.push('preço do site mudou desde a rodada: hoje '+n(+it.m.p_site)); if(f.na_bf) av.push('🖤 ainda com BF na loja — o padrão novo vai pro cofre e a 🖤 reaplica');
       return `<div style="padding:8px 0;border-top:1px solid var(--hair);display:grid;grid-template-columns:minmax(220px,1.2fr) minmax(260px,1.6fr) minmax(260px,1.6fr) minmax(230px,1fr);gap:8px 14px;font-size:12.5px;${it.decisao?'opacity:.55':''}">
-        <div><b>${esc(it.cod)}</b> <span class="gr">${esc((f.descricao||'').slice(0,34))}</span>${it.quando?`<br><span class="gr" title="rodada registrada em ctrl_ia_runs">🕒 ${new Date(it.quando).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})} · ${esc((it.autor||'').split('@')[0].slice(0,28))}</span>`:''}<br><span class="chip" title="${esc(pr.motivo)}">${esc(it.reg.regra)}</span>${it.gt?` <span class="chip" style="color:var(--accent);border-color:var(--accent)">teste ${it.gt}</span>`:''}<br><span class="gr">est ${f.estoque} un · cob ${Math.min(f.cob,99).toFixed(1)} m · giro ${f.giro.toFixed(1)}/mês · ${f.views28} views</span><br><span class="gr">BGT ${n(f.bgt)}${f.bgt30?` (${p(f.bgt/f.bgt30-1)} em 30d)`:''} · atac ${n(f.bgt_b2b)}</span></div>
+        <div><b>${esc(it.cod)}</b>${it.m?._classe?` <span class="abcchip abc-${it.m._classe}" style="margin-left:0">${it.m._classe}</span>`:''} <span class="gr">${esc((f.descricao||'').slice(0,34))}</span>${it.quando?`<br><span class="gr" title="rodada registrada em ctrl_ia_runs">🕒 ${new Date(it.quando).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})} · ${esc((it.autor||'').split('@')[0].slice(0,28))}</span>`:''}<br><span class="chip" title="${esc(pr.motivo)}">${esc(it.reg.regra)}</span>${it.gt?` <span class="chip" style="color:var(--accent);border-color:var(--accent)">teste ${it.gt}</span>`:''}<br><span class="gr">est ${f.estoque} un · cob ${Math.min(f.cob,99).toFixed(1)} m · giro ${f.giro.toFixed(1)}/mês · ${f.views28} views</span><br><span class="gr">BGT ${n(f.bgt)}${f.bgt30?` (${p(f.bgt/f.bgt30-1)} em 30d)`:''} · atac ${n(f.bgt_b2b)}</span></div>
         <div><b>Site</b> ${n(f.p_site)}${f.na_bf?` <span class="gr">(loja ${n(f.hoje)} BF)</span>`:''} → <b style="color:${mudaS?(site>f.p_site?'var(--good)':'var(--crit)'):'var(--muted)'}">${n(site)}</b> <span class="gr">${mudaS?p(site/f.p_site-1)+' · ':''}${f.bgt?'vs BGT '+p(site/f.bgt-1)+' · ':''}MC ${mcS(site,f.custo)!=null?p(mcS(site,f.custo)):'—'}</span><br><span class="gr">${esc(pr.motivo)}</span>
           <br><b>Atacado</b> ${n(f.atac)} → <b style="color:${mudaA?'var(--good)':'var(--muted)'}">${n(atac)}</b> <span class="gr">${mudaA?p(atac/f.atac-1):'sem mudança'}${f.bgt_b2b&&atac?' · vs BGT '+p(atac/f.bgt_b2b-1):''}</span><br><span class="gr">${esc(pr.motivo_atac)}</span>
           ${av.length?`<br><span style="color:var(--crit);font-weight:700">⚠ ${esc(av.join(' · '))}</span>`:''}</div>
@@ -6546,9 +6546,14 @@ function ctrlIaPainelDesenha(out){
 }
 function ctrlIaFilaPendentes(out){
   const mapa={}; out.forEach(m=>mapa[m.cod]=m);
-  const L=Object.values(CTRL_IA.runs).filter(r=>r.decisao==='pendente'&&mapa[r.cod]&&r.proposta?.fatos&&(Date.now()-new Date(r.criado_em).getTime())<7*864e5);
+  let L=Object.values(CTRL_IA.runs).filter(r=>r.decisao==='pendente'&&mapa[r.cod]&&r.proposta?.fatos&&(Date.now()-new Date(r.criado_em).getTime())<7*864e5);
+  // rodada superada: o preço do site já mudou depois dela (decidido pelo extrato / outra ação) → fecha sozinha como 'alterado' e sai da fila
+  const velhas=L.filter(r=>Math.abs((+mapa[r.cod].p_site||0)-(+r.proposta.fatos.p_site||0))>0.005);
+  if(velhas.length){ velhas.forEach(r=>{ r.decisao='alterado'; }); sb.from('ctrl_ia_runs').update({decisao:'alterado', decidido_em:new Date().toISOString()}).in('id',velhas.map(r=>r.id)).then(()=>{},()=>{}); L=L.filter(r=>r.decisao==='pendente'); }
   if(!L.length) return false;
-  CTRL_IA.painel=L.sort((a,b)=>(mapa[b.cod]._giro||0)-(mapa[a.cod]._giro||0)).map(r=>({cod:r.cod, m:mapa[r.cod], estado:'pronto', f:r.proposta.fatos, pr:r.proposta, reg:{regra:r.regra, motivo:r.proposta.motivo}, ia:r.ia||{}, gt:r.grupo_teste, runId:r.id, usa:'regra', quando:r.criado_em, autor:r.autor}));
+  const ord={A:0,B:1,C:2,D:3};
+  CTRL_IA.painel=L.sort((a,b)=>((ord[mapa[a.cod]._classe]??9)-(ord[mapa[b.cod]._classe]??9))||((mapa[b.cod]._giro||0)-(mapa[a.cod]._giro||0)))
+    .map(r=>({cod:r.cod, m:mapa[r.cod], estado:'pronto', f:r.proposta.fatos, pr:r.proposta, reg:{regra:r.regra, motivo:r.proposta.motivo}, ia:r.ia||{}, gt:r.grupo_teste, runId:r.id, usa:'regra', quando:r.criado_em, autor:r.autor, fila:true}));
   return true;
 }
 function ctrlIaInit(out){
