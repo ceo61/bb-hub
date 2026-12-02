@@ -330,7 +330,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261201-224036';
+const BUILD='20261201-225602';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -4878,7 +4878,7 @@ async function renderSugestoes(){
     st._sgT=setTimeout(vigiaExec,30000);
   }
   let sgt; $('#sgQ').oninput=e=>{clearTimeout(sgt);sgt=setTimeout(()=>{st.sgQ=e.target.value.trim().toUpperCase();st.sgShown=150;desenha();},200);};
-  $('#sgG').onchange=e=>{st.sgG=e.target.value;st.sgShown=150;desenha();ctrlIaRegras();};
+  $('#sgG').onchange=e=>{st.sgG=e.target.value;st.sgShown=150;desenha();ctrlIaRegras();ctrlIaFilaAtualiza(out);};
   $('#sgGer').onchange=e=>{st.sgGer=e.target.value;st.sgShown=150;desenha();};
   document.querySelectorAll('#conteudo th.ord').forEach(th=>th.onclick=()=>{
     const c=th.dataset.c;
@@ -6546,21 +6546,28 @@ function ctrlIaPainelDesenha(out){
 }
 function ctrlIaFilaPendentes(out){
   const mapa={}; out.forEach(m=>mapa[m.cod]=m);
-  let L=Object.values(CTRL_IA.runs).filter(r=>r.decisao==='pendente'&&mapa[r.cod]&&r.proposta?.fatos&&(Date.now()-new Date(r.criado_em).getTime())<7*864e5);
+  // a fila obedece aos MESMOS filtros da lista (CEO 02/12/26: "se estou em A, não tem por que aparecer B")
+  const passa=m=>(!st.sgClasse||m._classe===st.sgClasse)&&(!st.sgG||(m.grupo||'—')===st.sgG)&&(!st.sgQ||m.cod.toUpperCase().includes(st.sgQ.toUpperCase()));
+  let L=Object.values(CTRL_IA.runs).filter(r=>r.decisao==='pendente'&&mapa[r.cod]&&passa(mapa[r.cod])&&r.proposta?.fatos&&(Date.now()-new Date(r.criado_em).getTime())<7*864e5);
   // rodada superada: o preço do site já mudou depois dela (decidido pelo extrato / outra ação) → fecha sozinha como 'alterado' e sai da fila
   const velhas=L.filter(r=>Math.abs((+mapa[r.cod].p_site||0)-(+r.proposta.fatos.p_site||0))>0.005);
   if(velhas.length){ velhas.forEach(r=>{ r.decisao='alterado'; }); sb.from('ctrl_ia_runs').update({decisao:'alterado', decidido_em:new Date().toISOString()}).in('id',velhas.map(r=>r.id)).then(()=>{},()=>{}); L=L.filter(r=>r.decisao==='pendente'); }
-  if(!L.length) return false;
+  if(!L.length){ CTRL_IA.painel=[]; return false; }
   const ord={A:0,B:1,C:2,D:3};
   CTRL_IA.painel=L.sort((a,b)=>((ord[mapa[a.cod]._classe]??9)-(ord[mapa[b.cod]._classe]??9))||((mapa[b.cod]._giro||0)-(mapa[a.cod]._giro||0)))
     .map(r=>({cod:r.cod, m:mapa[r.cod], estado:'pronto', f:r.proposta.fatos, pr:r.proposta, reg:{regra:r.regra, motivo:r.proposta.motivo}, ia:r.ia||{}, gt:r.grupo_teste, runId:r.id, usa:'regra', quando:r.criado_em, autor:r.autor, fila:true}));
   return true;
 }
+function ctrlIaFilaAtualiza(out){
+  // painel de uma rodada ao vivo (botão vermelho) fica como está; painel da fila refaz com os filtros atuais
+  if(CTRL_IA.rodando) return;
+  if(!CTRL_IA.painel.length||CTRL_IA.painel.every(x=>x.fila)) ctrlIaFilaPendentes(out);
+  ctrlIaPainelDesenha(out);
+}
 function ctrlIaInit(out){
   ctrlIaRegras(); ctrlIaN();
   const b=document.getElementById('sgIa'); if(b) b.onclick=()=>ctrlIaRodar(out);
-  if(!CTRL_IA.painel.length) ctrlIaFilaPendentes(out);   // 🧠 fila: rodadas sem decisão (suas ou do Claude) esperam no painel
-  if(CTRL_IA.painel.length) ctrlIaPainelDesenha(out);   // painel sobrevive ao redesenho da lista
+  ctrlIaFilaAtualiza(out);   // 🧠 fila: rodadas sem decisão (suas ou do Claude) esperam no painel, filtradas como a lista
 }
 
 /* ---------- 🤖 Estratégias automatizadas (CEO 25/11/26) ---------- */
