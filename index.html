@@ -330,7 +330,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261201-222725';
+const BUILD='20261201-223108';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -6389,7 +6389,7 @@ function iaAlvoSiteBase(P, cod, partida, bgt, bgtBase, est, cob, custo, grupoTes
   if(!(est>0)) return {alvo:ref, regra:'sem estoque: não mexer', motivo:'sem estoque: preço não é decisão agora'};
   if(gap>=P.manter) return {alvo:ref, regra:'manter', motivo:`já ${pct(gap)} sobre a BGT: fica`};
   if(cob!=null&&cob>=P.cob_colar){
-    if(col>=ref||mc(col)>=P.piso_mc) return {alvo:col, regra:'abaixo da BGT', motivo:`estoque sobrando (${Math.min(cob,99).toFixed(0)} meses): fica R$ ${iaOffset(cod,P)} abaixo da BGT`+(subiu>=P.abrupto?' (70% da alta deles)':'')};
+    if(col>=ref||mc(col)>=P.piso_mc) return {alvo:col, regra:'abaixo da BGT', motivo:`estoque sobrando (${Math.min(cob,99).toFixed(0)} meses): fica R$ ${iaOffset(cod,P)} abaixo da BGT`+(subiu>=P.abrupto?` (${(P.fracao_alta*100).toFixed(0)}% da alta deles)`:'')};
     return {alvo:ref, regra:'manter', motivo:'estoque sobrando, mas ficar abaixo da BGT não dá margem de 30%'};
   }
   if(grupoTeste&&P.acima?.[grupoTeste]!=null){
@@ -6398,7 +6398,7 @@ function iaAlvoSiteBase(P, cod, partida, bgt, bgtBase, est, cob, custo, grupoTes
     if(p<=ref) motivo+=' — a partida já está acima disso: fica';
     return {alvo, regra:'acima da BGT · teste '+grupoTeste, motivo};
   }
-  if(col>ref) return {alvo:col, regra:'abaixo da BGT', motivo:'acompanha a BGT que subiu'+(subiu>=P.abrupto?', com 70% da alta deles':'')+`, R$ ${iaOffset(cod,P)} abaixo`};
+  if(col>ref) return {alvo:col, regra:'abaixo da BGT', motivo:'acompanha a BGT que subiu'+(subiu>=P.abrupto?`, com ${(P.fracao_alta*100).toFixed(0)}% da alta deles`:'')+`, R$ ${iaOffset(cod,P)} abaixo`};
   if(gap>0) return {alvo:ref, regra:'acima da BGT', motivo:`${pct(gap)} sobre a BGT, fora do teste: fica (a regra não baixa preço)`};
   return {alvo:ref, regra:'abaixo da BGT', motivo:'já abaixo da BGT na distância certa: fica'};
 }
@@ -6412,7 +6412,7 @@ function iaAlvoAtac(P, cod, at, bb, bbBase, est, siteAlvo){
   if(sb_>=P.abrupto) cand=Math.min(cand, r9(at+P.fracao_alta*(bb-bbBase)));
   cand=Math.min(cand, r9(at*(1+P.teto)));
   if(siteAlvo&&cand>=siteAlvo) cand=Math.max(at, Math.floor(siteAlvo-5)+0.9);
-  if(cand>at+0.005) return {alvo:+cand.toFixed(2), motivo:`BGT atacado ${rf2.format(bb)} (${(sb_>0?'+':'')+(sb_*100).toFixed(0)}% em 30d): sobe para R$ ${iaOffset(cod,P)} abaixo`+(sb_>=P.abrupto?' (70% da alta)':'')};
+  if(cand>at+0.005) return {alvo:+cand.toFixed(2), motivo:`BGT atacado ${rf2.format(bb)} (${(sb_>0?'+':'')+(sb_*100).toFixed(0)}% em 30d): sobe para R$ ${iaOffset(cod,P)} abaixo`+(sb_>=P.abrupto?` (${(P.fracao_alta*100).toFixed(0)}% da alta)`:'')};
   if(at>bb) return {alvo:at, motivo:`já ${((at/bb-1)*100).toFixed(0)}% acima da BGT atacado: fica`};
   return {alvo:at, motivo:'já abaixo da BGT atacado: fica'};
 }
