@@ -330,7 +330,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261201-232812';
+const BUILD='20261201-235630';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -6323,7 +6323,17 @@ function ctrlIaBgtDelta(cod){
   const v=cc.cc_avista/b.cc_avista-1; if(Math.abs(v)<0.10) return '';
   return `<br><span class="gr" style="color:${v>0?'var(--crit)':'var(--good)'};font-weight:700" title="BGT à vista hoje vs a leitura de ${new Date(CTRL_IA.bgt30data+'T12:00:00').toLocaleDateString('pt-BR')} (${rf2.format(b.cc_avista)}) — ≥ 10% conta como alta abrupta na regra (subimos 70% da alta)">${v>0?'▲':'▼'} BGT ${(v*100).toFixed(0)}% em 30d</span>`;
 }
-function ctrlIaN(){ const n=document.getElementById('sgIaN'); if(n) n.textContent=st.sgSel?.size||0; }
+/* --- botão vermelho SEM nada marcado = roda na lista inteira da tela (CEO 02/12/26: "quando não está selecionado, deve pegar tudo").
+   Lista = o que está na tabela com os filtros de agora (grupo, curva, busca, visão), menos quem já tem parecer esperando decisão,
+   está rodando ou foi decidido agora. Pede confirmação com a contagem; acima de IA_LISTA_MAX pede para filtrar. --- */
+const IA_LISTA_MAX=100;
+function ctrlIaListaToda(){ return (st.extLista||[]).filter(c=>!CTRL_IA.itens[c]); }
+function ctrlIaN(){
+  const n=document.getElementById('sgIaN'), b=document.getElementById('sgIa'), sel=st.sgSel?.size||0;
+  if(n) n.textContent=sel?String(sel):'lista: '+ctrlIaListaToda().length;
+  if(b&&!CTRL_IA.rodando) b.title=sel?`roda a regra do grupo + o parecer da IA nos ${sel} produto(s) marcados no ✓ — o parecer aparece logo abaixo de cada um`
+    :'nada marcado no ✓: roda em TODOS os produtos da lista na tela (filtros de agora), menos os que já têm parecer esperando decisão — pede confirmação antes';
+}
 const IA_PARAMS=[['teto','teto por degrau','% máximo de subida sobre o preço de partida numa revisão',100],['folga_min','folga mín. (R$)','abaixo da BGT: quantos reais no mínimo abaixo dela',1],['folga_max','folga máx. (R$)','abaixo da BGT: quantos reais no máximo abaixo dela (a folga é fixa por produto, dentro desta faixa)',1],
   ['acima.A','grupo A (% s/ BGT)','alvo do grupo de teste A acima da BGT',100],['acima.B','grupo B (% s/ BGT)','alvo do grupo de teste B acima da BGT',100],['fracao_alta','fração da alta (%)','quanto da alta abrupta da BGT acompanhamos',100],['abrupto','alta abrupta a partir de (%)','variação da BGT em 30 dias que conta como abrupta',100],
   ['piso_mc','piso de MC site (%)','margem mínima no site; abaixo disso a regra não desce',100],['cob_colar','cobertura p/ ficar abaixo (meses)','a partir desta cobertura fica sempre abaixo da BGT',1],['manter','manter a partir de (% s/ BGT)','padrão já este tanto acima da BGT: fica',100],['classes.A.abaixo','classe A · máx. abaixo da BGT (%)','curva A: a proposta nunca fica mais que isto abaixo da BGT',100],['classes.A.acima','classe A · máx. acima da BGT (%)','curva A: acima disto sobre a BGT a regra propõe baixar (decisão humana)',100],
@@ -6491,7 +6501,15 @@ function ctrlIaParse(t){
 }
 async function ctrlIaRodar(out){
   if(CTRL_IA.rodando) return;
-  const cods=[...(st.sgSel||[])]; if(!cods.length){ alert('Marque no ✓ os produtos que a inteligência deve analisar.'); return; }
+  let cods=[...(st.sgSel||[])];
+  if(!cods.length){   // nada marcado = lista inteira da tela (CEO 02/12/26)
+    cods=ctrlIaListaToda();
+    if(!cods.length){ alert('Nada a rodar: os produtos desta lista já têm parecer esperando decisão (ou a lista está vazia).'); return; }
+    if(cods.length>IA_LISTA_MAX){ alert(`A lista tem ${cods.length} produtos sem parecer — acima do limite de ${IA_LISTA_MAX} por rodada.\nFiltre por grupo e curva (ex.: LCD + curva C) ou marque no ✓ os que quer rodar.`); return; }
+    const VERN={avaliar:'🎯 Para avaliar', aguardando:'⏳ Aguardando', tudo:'👁 Tudo'};
+    const filtros=[st.sgG?'grupo '+st.sgG:'todos os grupos', st.sgClasse?'curva '+st.sgClasse:'todas as curvas', st.sgQ?'busca "'+st.sgQ+'"':'', st.sgAB?'🔁 em teste A/B':VERN[st.sgVer||'avaliar']].filter(Boolean).join(' · ');
+    if(!confirm(`Nada marcado no ✓: rodar a inteligência em TODOS os ${cods.length} produtos da lista?\n(${filtros})\n\nLeva uns ${Math.max(1,Math.round(cods.length*20/3/60))} min. Quem já tem parecer esperando decisão fica de fora.`)) return;
+  }
   const mapa={}; out.forEach(m=>mapa[m.cod]=m);
   const itens=cods.map(c=>mapa[c]).filter(Boolean);
   if(!itens.length) return;
@@ -6523,7 +6541,7 @@ async function ctrlIaRodar(out){
   };
   const fila=[...L]; const workers=Array.from({length:Math.min(3,fila.length)}, async()=>{ while(fila.length){ await um(fila.shift()); } });
   await Promise.all(workers);
-  CTRL_IA.rodando=false; if(btn){ btn.disabled=false; btn.innerHTML='🧠 RODAR A INTELIGÊNCIA (<span id="sgIaN">'+(st.sgSel?.size||0)+'</span>)'; }
+  CTRL_IA.rodando=false; if(btn){ btn.disabled=false; btn.innerHTML='🧠 RODAR A INTELIGÊNCIA (<span id="sgIaN"></span>)'; } ctrlIaN();
   ctrlIaBarra();
 }
 /* --- parecer logo ABAIXO de cada produto na tabela da CTRL (CEO 02/12/26: "mantenha a CTRL como sempre foi; a parte
@@ -6643,6 +6661,7 @@ async function ctrlIaConfirma(it){
   return true;
 }
 function ctrlIaBarra(){   // uma linha acima da tabela, só quando há parecer na lista: contagem + "confirmar os que concordam"
+  ctrlIaN();   // o contador do botão vermelho acompanha a lista (filtros mudam → "lista: N" muda)
   const box=document.getElementById('sgIaPainel'); if(!box) return;
   const subs=[...document.querySelectorAll('#sgRows tr.iaSub')].map(tr=>CTRL_IA.itens[tr.dataset.iacod]).filter(Boolean);
   const pend=subs.filter(it=>it.estado==='pronto'&&!it.decisao), conc=pend.filter(it=>(it.ia||{}).veredito==='concordo');
