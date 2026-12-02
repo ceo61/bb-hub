@@ -330,7 +330,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261201-203020';
+const BUILD='20261201-221656';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -6246,7 +6246,7 @@ clique: abrir na CTRL (extrato semanal)</title></circle>`; }
    ✅ Confirmar (vira ação de preço — mesmo fluxo do "Aprovar selecionados") · ✏️ Alterar (abre o extrato com o preço
    proposto nas caixas) · ✖ Descartar. Nada muda na loja sem passar pela fila de revisão da CTRL.
    Tabelas: ctrl_ia_regras (grupo → regras/params), ctrl_ia_teste (cod → grupo de teste A/B), ctrl_ia_runs (rodadas). */
-const CTRL_IA = {regras:{}, teste:{}, runs:{}, bgt30:{}, bgt30data:null, ok:false, painel:[], rodando:false};
+const CTRL_IA = {regras:{}, teste:{}, runs:{}, bgt30:{}, bgt30data:null, ult:{}, ok:false, painel:[], rodando:false};
 async function ctrlIaCarrega(){
   try{
     CTRL_IA.regras={}; (await tudo('ctrl_ia_regras',{eq:[]})).forEach(r=>CTRL_IA.regras[r.grupo]=r);
@@ -6261,6 +6261,9 @@ async function ctrlIaCarrega(){
         if(rows.length){ CTRL_IA.bgt30data=d; rows.forEach(r=>CTRL_IA.bgt30[r.cod]=r); }
       }
     }
+    // BGT 'fora do ar': concorrencia_atual só traz quem foi rastreado ontem/hoje (CEO 01/12/26 — sem rastreio = concorrente
+    // sem o produto). concorrencia_ultima guarda o último preço de todos os tempos, só para informar desde quando sumiu.
+    CTRL_IA.ult={}; (await tudo('concorrencia_ultima',{select:'cod,data,cc_avista,cc_b2b',eq:[]}).catch(()=>[])).forEach(r=>{ if(!st.ccMap?.[r.cod]) CTRL_IA.ult[r.cod]=r; });
     CTRL_IA.ok=true;
   }catch(e){ console.warn('ctrl_ia:', e); }
 }
@@ -6271,9 +6274,12 @@ function ctrlIaBadge(cod){
     h+=` <span class="chip" style="padding:1px 6px;color:${dc};border-color:${dc}" title="última rodada da inteligência: ${new Date(r.criado_em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})} · regra ${esc(r.regra||'')} · IA ${esc(ia.veredito||'—')} · ${esc(r.decisao)}">🧠 ${new Date(r.criado_em).toLocaleDateString('pt-BR').slice(0,5)} · ${esc(r.decisao)}</span>`; }
   return h;
 }
+function ctrlIaForaDoAr(cod){ const u=CTRL_IA.ult[cod]; if(!u||!u.cc_avista||st.ccMap?.[cod]) return ''; const d=new Date(u.data+'T12:00:00'), dias=Math.round((Date.now()-d)/864e5);
+  return `<br><span class="gr" style="color:var(--muted)" title="a BGT não rastreia este produto desde ${d.toLocaleDateString('pt-BR')} (${dias} dias): o concorrente ficou sem ele — o último preço visto foi ${rf2.format(u.cc_avista)}, mas NÃO vale como referência">BGT fora do ar desde ${d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})} <s>${rf2.format(u.cc_avista)}</s></span>`; }
 function ctrlIaBgtDelta(cod){
   const cc=st.ccMap?.[cod], b=CTRL_IA.bgt30[cod];
-  if(!cc||!cc.cc_avista||!b||!b.cc_avista) return '';
+  if(!cc||!cc.cc_avista) return ctrlIaForaDoAr(cod);
+  if(!b||!b.cc_avista) return '';
   const v=cc.cc_avista/b.cc_avista-1; if(Math.abs(v)<0.10) return '';
   return `<br><span class="gr" style="color:${v>0?'var(--crit)':'var(--good)'};font-weight:700" title="BGT à vista hoje vs a leitura de ${new Date(CTRL_IA.bgt30data+'T12:00:00').toLocaleDateString('pt-BR')} (${rf2.format(b.cc_avista)}) — ≥ 10% conta como alta abrupta na regra (subimos 70% da alta)">${v>0?'▲':'▼'} BGT ${(v*100).toFixed(0)}% em 30d</span>`;
 }
@@ -6332,7 +6338,7 @@ function iaOffset(cod,P){ let h=2166136261; for(const ch of cod){ h^=ch.charCode
 function iaAlvoSite(P, cod, partida, bgt, bgtBase, est, cob, custo, grupoTeste, sitOk){
   const r9=p=>iaR90(p,P);
   const ref=+partida, teto=r9(ref*(1+P.teto)), mc=p=>(0.85*p-1.3*(custo||0)-15)/p;
-  if(!(bgt>0)) return {alvo:ref, regra:'sem BGT', motivo:'sem leitura da BGT: fica no preço de partida'};
+  if(!(bgt>0)) return {alvo:ref, regra:'sem BGT', motivo:'sem leitura da BGT ontem/hoje (concorrente sem o produto ou não rastreado): fica no preço de partida — decisão humana'};
   const gap=ref/bgt-1; let col=r9(bgt-iaOffset(cod,P));
   const subiu=bgtBase>0?bgt/bgtBase-1:0;
   if(subiu>=P.abrupto) col=Math.min(col, r9(ref+P.fracao_alta*(bgt-bgtBase)));
@@ -6378,7 +6384,7 @@ function ctrlIaFatos(m){
   return {cod:m.cod, descricao:m.descricao, grupo:m.grupo, custo:+m.custo||null,
     padrao: bf&&bf.real_original>0 ? +bf.real_original : +m.p_site, hoje: bf&&bf.real_novo>0 ? +bf.real_novo : +m.p_site, na_bf: !!(bf&&bf.real_novo), p_site:+m.p_site,
     por:+m.p_site_por||null, de:+m.p_site_de||null, atac:m.p_atacado!=null?+m.p_atacado:null, ml:m.p_marketplace!=null?+m.p_marketplace:null,
-    bgt:cc.cc_avista?+cc.cc_avista:null, bgt_data:cc.data||null, bgt_b2b:cc.cc_b2b?+cc.cc_b2b:null, bgt30:b30.cc_avista?+b30.cc_avista:null, bgt30_b2b:b30.cc_b2b?+b30.cc_b2b:null, bgt30_data:CTRL_IA.bgt30data,
+    bgt:cc.cc_avista?+cc.cc_avista:null, bgt_data:cc.data||null, bgt_fora_desde:(!cc.cc_avista&&CTRL_IA.ult[m.cod]?.data)||null, bgt_ultimo:(!cc.cc_avista&&CTRL_IA.ult[m.cod]?.cc_avista)?+CTRL_IA.ult[m.cod].cc_avista:null, bgt_b2b:cc.cc_b2b?+cc.cc_b2b:null, bgt30:b30.cc_avista?+b30.cc_avista:null, bgt30_b2b:b30.cc_b2b?+b30.cc_b2b:null, bgt30_data:CTRL_IA.bgt30data,
     estoque:saldo, transito:+m._transito||0, giro, cob: giro>0?saldo/giro:(saldo>0?99:0), views28:+m._views||0, conv:m._conv!=null?+m._conv:null,
     lucro_s1:m._lucroS1, lucro_30:m._lucro30, mc_idx_s1: r?idx(r.sem1,7):null, mc_idx_30: r?idx(r.mc30,30):null,
     ads_s1:aj?+aj.ads_sem1||0:null, ads30:aj?+aj.ads30||0:null, geracao:m.geracao, classe:m._classe, mk_site:m.mk_site, alvo_mk:m._alvo};
@@ -6389,7 +6395,7 @@ function ctrlIaPergunta(f, reg, pr){
   const n=v=>v==null?'—':rf2.format(v); const p=v=>v==null?'—':(v>0?'+':'')+(v*100).toFixed(0)+'%';
   return `CONTEXTO: CTRL Online da BestBattery, ${new Date().toLocaleDateString('pt-BR')}. O analista selecionou este produto e pediu a inteligência.\n${regras}\n\n`+
     `PRODUTO ${f.cod} (${f.descricao||''}). Preço padrão à vista: ${n(f.padrao)}${f.na_bf?` (na loja hoje com desconto BF: ${n(f.hoje)})`:''}. Atacado (001): ${n(f.atac)}. ML: ${n(f.ml)}. Custo ${n(f.custo)}.\n`+
-    `BGT à vista: ${n(f.bgt)}${f.bgt_data?` (lida em ${f.bgt_data})`:''}; há 30 dias era ${n(f.bgt30)} (${f.bgt&&f.bgt30?p(f.bgt/f.bgt30-1):'—'}). BGT atacado: ${n(f.bgt_b2b)} (há 30 dias ${n(f.bgt30_b2b)}).\n`+
+    `BGT à vista: ${f.bgt?n(f.bgt):(f.bgt_fora_desde?`FORA DO AR desde ${f.bgt_fora_desde} (o concorrente ficou sem o produto; último preço visto ${n(f.bgt_ultimo)}, NÃO usar como referência)`:'sem rastreio')}${f.bgt_data?` (lida em ${f.bgt_data})`:''}; há 30 dias era ${n(f.bgt30)} (${f.bgt&&f.bgt30?p(f.bgt/f.bgt30-1):'—'}). BGT atacado: ${n(f.bgt_b2b)} (há 30 dias ${n(f.bgt30_b2b)}).\n`+
     `Estoque útil ${f.estoque} un (+${f.transito} em trânsito), giro ${f.giro.toFixed(1)} un/mês, cobertura ${Math.min(f.cob,99).toFixed(1)} meses. Views 28d ${f.views28}, conversão ${f.conv!=null?f.conv.toFixed(1)+'%':'—'}. `+
     `Lucro total (3 canais) última semana ${n(f.lucro_s1)}, 30d ${n(f.lucro_30)}. MC 002 vs ritmo anual: s1 ${f.mc_idx_s1!=null?f.mc_idx_s1.toFixed(0)+'%':'—'} · 30d ${f.mc_idx_30!=null?f.mc_idx_30.toFixed(0)+'%':'—'}. Ads 30d ${n(f.ads30)}. Geração ${f.geracao||'—'}, curva ${f.classe||'—'}.\n`+
     `PROPOSTA DA REGRA: site à vista ${n(pr.site)} (${f.hoje?p(pr.site/f.hoje-1):'—'} vs hoje, ${f.bgt?p(pr.site/f.bgt-1):'—'} vs BGT) — '${reg.regra}': ${reg.motivo}. Atacado ${n(pr.atac)} (${pr.motivo_atac}).${CTRL_IA.teste[f.cod]?` Produto no GRUPO DE TESTE ${CTRL_IA.teste[f.cod].grupo_teste}.`:''}\n\n`+
