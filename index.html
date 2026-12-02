@@ -330,7 +330,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261202-135602';
+const BUILD='20261202-140218';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -6851,8 +6851,21 @@ async function ctrlIaConfirma(it){
 }
 /* --- seleção em lote e aprovação das recomendações (CEO 02/12/26: "teria que selecionar os 48 produtos; coloca um botão de
    selecionar tudo para quando formos fazer outro grupo") --- */
+function ctrlTudoChk(){   // ☑ no cabeçalho da coluna de seleção (CEO 02/12/26: "insere um botão para selecionar tudo ali")
+  const th=document.getElementById('sgRows')?.closest('table')?.querySelector('thead th'); if(!th) return;
+  let cb=document.getElementById('sgTudoChk');
+  if(!cb){
+    th.innerHTML='<input type="checkbox" id="sgTudoChk" title="selecionar / desmarcar TODOS os produtos da lista (com os filtros de agora, inclusive os que estão abaixo do mostrar mais)" style="width:17px;height:17px;cursor:pointer;accent-color:var(--accent)">';
+    th.style.textAlign='center'; cb=document.getElementById('sgTudoChk');
+    cb.onclick=e=>{ e.stopPropagation(); ctrlTudoClick(); };
+  }
+  const L=st.extLista||[], sel=st.sgSel||new Set(), n=L.filter(c=>sel.has(c)).length;
+  cb.checked=L.length>0&&n===L.length; cb.indeterminate=n>0&&n<L.length;
+}
 function ctrlTudoBtn(){
+  ctrlTudoChk();
   const b=document.getElementById('sgTudo'); if(!b) return;
+  b.style.borderColor='var(--accent)'; b.style.color='var(--accent)'; b.style.fontWeight='700';
   const L=st.extLista||[], sel=st.sgSel||new Set(), todos=L.length>0&&L.every(c=>sel.has(c));
   b.textContent=todos?`☐ limpar seleção (${sel.size})`:`☑ selecionar tudo (${L.length})`;
   b.title=todos?'desmarca todos os produtos':'marca todos os produtos da lista na tela (com os filtros de agora, inclusive os que estão abaixo do "mostrar mais")';
