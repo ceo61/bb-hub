@@ -330,7 +330,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261202-001912';
+const BUILD='20261202-001935';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -6571,10 +6571,10 @@ async function ctrlIaHistCarrega(itens){
     falta.forEach(m=>{ CTRL_IA.hist[m.cod]=ctrlIaHistMonta(P[m.cod], V[m.cod], G[m.grupo], +m.custo||0); });
   }catch(e){ console.warn('ctrl_ia hist:', e); }
 }
-async function ctrlIaRodar(out){
+async function ctrlIaRodar(out, lista){
   if(CTRL_IA.rodando) return;
-  let cods=[...(st.sgSel||[])];
-  if(!cods.length){   // nada marcado = lista inteira da tela (CEO 02/12/26)
+  let cods=lista||[...(st.sgSel||[])];
+  if(!lista&&!cods.length){   // nada marcado = lista inteira da tela (CEO 02/12/26)
     cods=ctrlIaListaToda();
     if(!cods.length){ alert('Nada a rodar: os produtos desta lista já têm parecer esperando decisão (ou a lista está vazia).'); return; }
     if(cods.length>IA_LISTA_MAX){ alert(`A lista tem ${cods.length} produtos sem parecer — acima do limite de ${IA_LISTA_MAX} por rodada.\nFiltre por grupo e curva (ex.: LCD + curva C) ou marque no ✓ os que quer rodar.`); return; }
@@ -6746,18 +6746,22 @@ function ctrlIaBarra(){   // uma linha acima da tabela, só quando há parecer n
   const pend=subs.filter(it=>it.estado==='pronto'&&!it.decisao), conc=pend.filter(it=>(it.ia||{}).veredito==='concordo');
   const rod=subs.filter(it=>it.estado==='fila'||it.estado==='ia').length;
   const dec=Object.values(CTRL_IA.itens).filter(it=>it.decisao), conf=dec.filter(it=>it.decisao==='confirmado').length;
+  const velhos=pend.filter(it=>it.f&&!('hist' in it.f));   // parecer feito antes do histórico de preço × venda (02/12/26)
   if(!pend.length&&!rod&&!dec.length){ box.innerHTML=''; return; }
   box.innerHTML=`<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:0 0 8px;padding:6px 12px;border:1px solid var(--crit);border-radius:10px;font-size:12.5px;background:color-mix(in srgb, var(--crit) 3%, var(--surface))">
     <b>🧠</b>${rod?` <span>rodando ${rod}…</span>`:''}
     ${pend.length?`<span><b>${pend.length}</b> produto(s) desta lista com parecer esperando decisão — na linha logo abaixo de cada um</span>`:''}
     ${conc.length>1&&!rod?`<button class="btn" id="sgIaTodos" style="padding:4px 12px;font-size:12px">✅ confirmar os ${conc.length} em que a IA concorda</button>`:''}
+    ${velhos.length&&!rod?`<button id="sgIaRefaz" style="border:1px solid var(--crit);color:var(--crit);border-radius:8px;padding:3px 10px;font-size:12px;font-weight:700" title="esses pareceres foram feitos antes de a inteligência receber o preço e a venda das últimas semanas (Black Friday)">↻ refazer ${velhos.length} parecer(es) com o histórico da BF</button>`:''}
     ${dec.length?`<span class="gr">${dec.length} decidido(s) agora${conf?` · ${conf} na fila de revisão`:''}</span>${conf&&(st.admin||st.rev1)?` <a class="btn" href="#aprovacoes" style="padding:4px 12px;font-size:12px;text-decoration:none">🔍 Revisar e aplicar</a>`:''} <button id="sgIaRef" style="border:1px solid var(--hair);border-radius:8px;padding:3px 10px;font-size:12px">↻ atualizar a lista</button>`:''}
   </div>`;
   const t=document.getElementById('sgIaTodos'); if(t) t.onclick=async()=>{ t.disabled=true; for(const it of conc){ if(await ctrlIaConfirma(it)) ctrlIaLinha(it.cod); } ctrlIaBarra(); };
   const r=document.getElementById('sgIaRef'); if(r) r.onclick=()=>renderSugestoes();
+  const rf=document.getElementById('sgIaRefaz'); if(rf) rf.onclick=()=>{ if(CTRL_IA.out&&confirm(`Refazer ${velhos.length} parecer(es) desta lista com o histórico de preço × venda da Black Friday?\nOs pareceres atuais, ainda sem decisão, são substituídos.`)) ctrlIaRodar(CTRL_IA.out, velhos.map(it=>it.cod)); };
 }
 function ctrlIaFilaAtualiza(){ ctrlIaBarra(); }   // (nome mantido: chamado pelo seletor de grupo)
 function ctrlIaInit(out){
+  CTRL_IA.out=out;
   ctrlIaRegras(); ctrlIaN();
   const b=document.getElementById('sgIa'); if(b) b.onclick=()=>ctrlIaRodar(out);
   ctrlIaBarra();
