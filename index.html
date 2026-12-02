@@ -330,7 +330,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261202-001935';
+const BUILD='20261202-011513';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -4709,6 +4709,7 @@ async function renderSugestoes(){
           return `<button class="kpi" data-abc="${c}" style="padding:7px 14px;${st.sgClasse===c?'border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)':''}">${hoje===c?'📅 ':''}<span class="abcchip abc-${c}" style="margin-left:0">${c}</span> ${nf.format(n)}</button>`;}).join('');})()}
       ${[['site','Site'],['atac','Atacado'],['ml','ML']].map(([k,lb])=>`<button class="kpi" data-out="${k}" style="padding:7px 14px;${st.sgOut===k?'border-color:var(--crit);box-shadow:inset 0 0 0 1px var(--crit)':''}"><span style="color:var(--crit)">●</span> ${lb} fora 2σ (${nf.format(cOut[k])})</button>`).join('')}
       <button class="kpi" id="sgAB" title="produtos com rotação semanal de preço ativa — preço bloqueado para edição manual" style="padding:7px 14px;${st.sgAB?'border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)':''}"><span style="color:var(--accent)">●</span> 🔁 Em teste A/B (${nf.format(st.abCods.size)})</button>
+      <button class="kpi" id="sgZero" style="padding:7px 14px">📦 <span id="sgZeroLb">ocultar estoque 0</span> (<span id="sgZeroN">…</span>)</button>
       <span style="display:inline-flex;border:1px solid var(--hair);border-radius:10px;overflow:hidden;flex:none">${[
         ['avaliar','🎯 Para avaliar',null,'a fila de trabalho: sem pendência e com evidência suficiente — ordenada por giro/mês'],
         ['aguardando','⏳ Aguardando',nAguardando,'mexidos/revisados juntando amostra: voltam à fila após 7 dias E +200 views desde a movimentação — cada linha mostra o progresso, o que foi feito e o ↩ pra desfazer revisão'],
@@ -4730,6 +4731,7 @@ async function renderSugestoes(){
   document.querySelectorAll('button[data-ver]').forEach(b=>b.onclick=()=>{st.sgVer=b.dataset.ver;st.sgShown=150;renderSugestoes();});
   const corOut=l=>l===2?'color:var(--crit);font-weight:800':l===1?'color:var(--lar)':'';
   const desenha=()=>{
+    let nZero=0;   // 📦 quantos da lista estão com estoque 0 (CEO 02/12/26)
     const rows=lista.filter(m=>{
       if(st.sgAB&&!st.abCods.has(m.cod)) return false;
       if(!st.sgAB&&st.abCods.has(m.cod)&&VER!=='tudo') return false;  // em teste A/B = preço travado, sai da mesa de trabalho
@@ -4740,8 +4742,10 @@ async function renderSugestoes(){
       if(st.sgG&&(m.grupo||'—')!==st.sgG) return false;
       if(st.sgGer&&m.geracao!==st.sgGer) return false;
       if(st.sgQ){ const nq=st.sgQ.replace(/[^A-Z0-9]/g,''); const alvo=(m.cod+' '+(m.descricao||'')).toUpperCase().replace(/[^A-Z0-9]/g,''); if(nq&&!alvo.includes(nq)) return false; }
+      if(!((m._saldo||0)>0)){ nZero++; if(st.sgSemZero) return false; }   // 📦 estoque 0 sai da lista quando o filtro está ligado
       return true;
     });
+    ctrlZeroBtn(nZero);
     if(st.sgCol) rows.sort((a,b)=>{
       if(st.sgCol==='cod') return (st.sgDir||1)*String(a.cod).localeCompare(String(b.cod));
       return (st.sgDir||-1)*(((a[st.sgCol]??-1e18))-((b[st.sgCol]??-1e18)));
@@ -4757,7 +4761,7 @@ async function renderSugestoes(){
     const presentes=new Set(rows.map(r=>r.cod));
     const disp=[], usado=new Set();
     const anexa=(m,nivel)=>{ if(!m||usado.has(m.cod)) return; usado.add(m.cod); m._nivel=nivel; disp.push(m);
-      (st.famPai[m.cod]||[]).forEach(fc=>anexa(outMap[fc],nivel+1)); };
+      (st.famPai[m.cod]||[]).forEach(fc=>{ const x=outMap[fc]; if(st.sgSemZero&&x&&!((x._saldo||0)>0)) return; anexa(x,nivel+1); }); };   // 📦 filho sem estoque também sai com o filtro ligado
     for(const m of rows){ if((st.famFilho[m.cod]||[]).some(p=>presentes.has(p))) continue; anexa(m,0); }
     st.extLista=disp.map(r=>r.cod);   // ordem visível — alimenta o "OK → próximo" do extrato
     const shown=st.sgShown||150;
@@ -4882,6 +4886,7 @@ async function renderSugestoes(){
   let sgt; $('#sgQ').oninput=e=>{clearTimeout(sgt);sgt=setTimeout(()=>{st.sgQ=e.target.value.trim().toUpperCase();st.sgShown=150;desenha();},200);};
   $('#sgG').onchange=e=>{st.sgG=e.target.value;st.sgShown=150;desenha();ctrlIaRegras();ctrlIaFilaAtualiza(out);};
   $('#sgGer').onchange=e=>{st.sgGer=e.target.value;st.sgShown=150;desenha();};
+  { const bz=$('#sgZero'); if(bz) bz.onclick=()=>{ st.sgSemZero=!st.sgSemZero; try{ localStorage.setItem('ctrlSemZero', st.sgSemZero?'1':'0'); }catch(e){} st.sgShown=150; desenha(); }; }   // 📦 liga/desliga o filtro de estoque 0
   document.querySelectorAll('#conteudo th.ord').forEach(th=>th.onclick=()=>{
     const c=th.dataset.c;
     if(st.sgCol===c) st.sgDir=-st.sgDir;               // 2º clique inverte
@@ -6251,6 +6256,7 @@ clique: abrir na CTRL (extrato semanal)</title></circle>`; }
    Tabelas: ctrl_ia_regras (grupo → regras/params), ctrl_ia_teste (cod → grupo de teste A/B), ctrl_ia_runs (rodadas). */
 const CTRL_IA = {regras:{}, teste:{}, runs:{}, bgt30:{}, bgt30data:null, ult:{}, gatilho:{}, itens:{}, hist:{}, ok:false, painel:[], rodando:false};
 async function ctrlIaCarrega(){
+  if(st.sgSemZero===undefined){ try{ st.sgSemZero=localStorage.getItem('ctrlSemZero')==='1'; }catch(e){ st.sgSemZero=false; } }   // 📦 lembra a escolha do filtro de estoque 0
   try{
     CTRL_IA.regras={}; (await tudo('ctrl_ia_regras',{eq:[]})).forEach(r=>CTRL_IA.regras[r.grupo]=r);
     CTRL_IA.teste={}; (await tudo('ctrl_ia_teste',{eq:[]})).forEach(r=>CTRL_IA.teste[r.cod]=r);
@@ -6328,6 +6334,16 @@ function ctrlIaBgtDelta(cod){
    está rodando ou foi decidido agora. Pede confirmação com a contagem; acima de IA_LISTA_MAX pede para filtrar. --- */
 const IA_LISTA_MAX=100;
 function ctrlIaListaToda(){ return (st.extLista||[]).filter(c=>!CTRL_IA.itens[c]); }
+function ctrlZeroBtn(n){   // 📦 botão "ocultar estoque 0" da CTRL (CEO 02/12/26): liga/desliga e mostra quantos estão (ou ficariam) fora
+  const b=document.getElementById('sgZero'); if(!b) return;
+  const on=!!st.sgSemZero, k=n||0;
+  b.style.borderColor=on?'var(--crit)':''; b.style.boxShadow=on?'inset 0 0 0 1px var(--crit)':'';
+  const lb=document.getElementById('sgZeroLb'), nn=document.getElementById('sgZeroN');
+  if(lb) lb.textContent=on?'estoque 0 fora da lista':'ocultar estoque 0';
+  if(nn) nn.textContent=(typeof nf!=='undefined'?nf.format(k):k);
+  b.title=on?`LIGADO: ${k} produto(s) com estoque 0 estão fora da lista — e fora da inteligência (o botão vermelho não gasta crédito com eles). Clique para mostrar de novo.`
+    :`DESLIGADO: ${k} produto(s) desta lista estão com estoque 0. Clique para tirá-los da lista — e da inteligência, que assim não gasta crédito com eles.`;
+}
 function ctrlIaN(){
   const n=document.getElementById('sgIaN'), b=document.getElementById('sgIa'), sel=st.sgSel?.size||0;
   if(n) n.textContent=sel?String(sel):'lista: '+ctrlIaListaToda().length;
