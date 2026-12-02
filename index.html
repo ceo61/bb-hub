@@ -261,6 +261,7 @@ tr.emcurso td{opacity:.55}
     <a href="#pedido" data-pg="pedido">🧮 Pedido de Compra</a>
     <a href="#blackfriday" data-pg="blackfriday">🖤 Black Friday</a>
     <a href="#estrategias" data-pg="estrategias">🤖 Estratégias</a>
+    <a href="#precoauto" data-pg="precoauto">🧠 Precificação automática</a>
     <a href="#quadrantes" data-pg="quadrantes">🎯 Quadrantes da Semana</a>
     <a href="#importacoes" data-pg="importacoes">🚨 Importações urgentes</a>
     <a href="#lotoes" data-pg="lotoes">🏭 Distribuidores</a>
@@ -330,7 +331,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261201-173142';
+const BUILD='20261201-194203';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -604,7 +605,7 @@ $('#semaforo').onclick = async ()=>{
 document.addEventListener('click', e=>{ if(!e.target.closest('#semaforo') && !e.target.closest('#popSem')) $('#popSem').classList.add('hide'); });
 
 /* ---------- navegação ---------- */
-const TITULOS = {midia:'HUB Mídia — campanhas por linha de produto (resultado real SharpSpring)', manha:'Manhã — o dia do seu grupo', radar:'Radar (legado)', pressao:'Pressão Ads — 80/20', produtos:'Produtos', compras:'Compras & Trânsito', precos:'Preços — Markup', sugestoes:'CTRL ONLINE', aprovacoes:'Aprovações — revisão final', revisoes:'Revisões — resultado das sugestões', painel:'Painel do produto', skus:'SKUs', global:'Visão Global — semana a semana', adscentral:'Central de Ads — alvos & religação', equipe:'Responsáveis — quem cuida do quê', diario:'Acompanhamento Diário — 20+ un/semana', concorrencia:'Concorrência — preços BGT', pedido:'Pedido de Compra — importação', blackfriday:'Black Friday — descontos por grupo', estrategias:'Estratégias automatizadas — regras de preço que rodam sozinhas', quadrantes:'Quadrantes da Semana — ROAS × Δ lucro (site 002)', importacoes:'Importações urgentes — 80/20 rompendo antes do lead', lotoes:'Distribuidores — lotões × estoque', logistica:'Logística UF — cobertura % por estado', serial:'Serial — histórico da peça (vendas e devoluções)', anuncios:'Anúncios & Conversão', decisoes:'Decisões — Chat IA', config:'Configurações'};
+const TITULOS = {midia:'HUB Mídia — campanhas por linha de produto (resultado real SharpSpring)', manha:'Manhã — o dia do seu grupo', radar:'Radar (legado)', pressao:'Pressão Ads — 80/20', produtos:'Produtos', compras:'Compras & Trânsito', precos:'Preços — Markup', sugestoes:'CTRL ONLINE', aprovacoes:'Aprovações — revisão final', revisoes:'Revisões — resultado das sugestões', painel:'Painel do produto', skus:'SKUs', global:'Visão Global — semana a semana', adscentral:'Central de Ads — alvos & religação', equipe:'Responsáveis — quem cuida do quê', diario:'Acompanhamento Diário — 20+ un/semana', concorrencia:'Concorrência — preços BGT', pedido:'Pedido de Compra — importação', blackfriday:'Black Friday — descontos por grupo', estrategias:'Estratégias automatizadas — regras de preço que rodam sozinhas', precoauto:'Precificação automática — telas (piloto de 10): proposta × BGT, parecer da IA, efetivação e gatilhos', quadrantes:'Quadrantes da Semana — ROAS × Δ lucro (site 002)', importacoes:'Importações urgentes — 80/20 rompendo antes do lead', lotoes:'Distribuidores — lotões × estoque', logistica:'Logística UF — cobertura % por estado', serial:'Serial — histórico da peça (vendas e devoluções)', anuncios:'Anúncios & Conversão', decisoes:'Decisões — Chat IA', config:'Configurações'};
 function navega(pg){
   let param=null;
   if(pg&&pg.includes('/')){ [pg,param]=pg.split('/'); param=decodeURIComponent(param); }
@@ -641,6 +642,7 @@ function navega(pg){
   else if(pg==='pedido') renderPedido();
   else if(pg==='blackfriday') renderBlackFriday();
   else if(pg==='estrategias') renderEstrategias();
+  else if(pg==='precoauto') renderPrecoAuto();
   else if(pg==='quadrantes') renderQuadrantes();
   else if(pg==='pressao') renderPressao();
   else if(pg==='config') renderConfig();
@@ -6236,6 +6238,219 @@ clique: abrir na CTRL (extrato semanal)</title></circle>`; }
   }catch(e){ out.innerHTML='<p class="gr">Erro: '+esc(e.message||e)+'</p>'; }
 }
 /* ⌨️ Teclados — fim da promoção pelo Precificador IA (CEO 24/11/26): extrato da rodada, produto a produto */
+/* ---------- 🧠 PRECIFICAÇÃO AUTOMÁTICA — telas, piloto de 10 (CEO 01/12/26) ----------
+   Mesma lógica da aba 🖤 (referência a referência, nada vai para a loja sem ✓ + 📤), mas para o PREÇO:
+   proposta do motor (plano telas v2: preço × BGT) + parecer da IA + preço final editável → efetivar grava em
+   acoes_preco (status executar) e o executor do HUB manda para a DA1060 (002/10 site, 001/01 atacado).
+   Depois, pauto_monitor.py (diário) vigia 4 gatilhos e reabre a revisão. Tabelas: pauto_itens, pauto_eventos. */
+async function renderPrecoAuto(){
+  const C = $('#conteudo');
+  C.innerHTML = '<p class="gr">carregando…</p>';
+  let IT = [], EV = [], BL = {};
+  try{
+    IT = await tudo('pauto_itens', {mod: q => q.order('id')});
+    EV = await tudo('pauto_eventos', {mod: q => q.order('quando', {ascending:false}).limit(400)});
+    try{ (await tudo('bf_baseline', {select:'cod,desconto,real_original'})).forEach(b => BL[b.cod] = b); }catch(e){}
+  }catch(e){ C.innerHTML = '<p class="gr">Erro ao carregar: '+esc(e.message||e)+'</p>'; return; }
+  const PIX = 0.95;
+  const f2 = v => v==null || isNaN(+v) ? '—' : Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const pc = (v, d=0) => v==null || isNaN(v) ? '—' : (v>0?'+':'')+(v*100).toFixed(d).replace('.',',')+'%';
+  const dt = s => s ? new Date(s).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : '—';
+  const dd = s => s ? new Date(s).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'}) : '—';
+  const dePor = por => Math.ceil(por*1.35/10)*10 - 0.1;
+  const mcS = (p, c) => p>0 && c!=null ? (0.85*p - 1.3*c - 15)/p : null;
+  const mcA = (p, c) => p>0 && c!=null ? (0.85*p - c - 8)/p : null;
+  const pode = !!st.admin;                                   // piloto: só o CEO marca, edita e efetiva
+  const marcavel = it => ['proposto','aprovado','revisar'].includes(it.status);
+  const marcado = it => it.status === 'aprovado';
+  const th = (t, tt) => `<th style="text-align:left;padding:6px 8px;font-size:11.5px;white-space:nowrap;vertical-align:bottom" ${tt?`title="${esc(tt)}"`:''}>${t}</th>`;
+  const td = (t, s) => `<td style="padding:6px 8px;font-size:12.5px;vertical-align:top;${s||''}">${t}</td>`;
+  const chip = (t, cor, tt) => `<span class="chip" style="${cor?`border-color:${cor};color:${cor};font-weight:700`:''}" ${tt?`title="${esc(tt)}"`:''}>${t}</span>`;
+  const STC = {proposto:['proposta','var(--muted)'], aprovado:['✓ marcada','var(--accent)'], efetivado:['NA LOJA','var(--good)'], revisar:['⚠ REVISAR','var(--crit)'], pausado:['pausada','var(--muted)']};
+  const IAC = {concordo:'var(--good)', ajustar:'var(--lar)', 'não mexer':'var(--muted)', 'nao mexer':'var(--muted)'};
+  const evDe = cod => EV.filter(e => e.cod === cod);
+  const mcCor = p => p==null ? '' : p < 0.30 ? 'color:var(--crit);font-weight:700' : p < 0.35 ? 'color:var(--lar)' : '';
+
+  const resumo = () => {
+    const n = k => IT.filter(i => i.status === k).length;
+    return `${IT.length} telas · ${n('proposto')} propostas · ${n('aprovado')} marcadas · ${n('efetivado')} na loja · ${n('revisar')} a revisar`;
+  };
+  const gatilhoCel = it => {
+    if(!['efetivado','revisar'].includes(it.status)) return `<span class="gr" title="os 4 gatilhos passam a ser vigiados depois de efetivar">— vigia após efetivar</span>`;
+    const g = it.gatilhos;
+    if(!g) return `<span class="gr">aguardando 1ª checagem (monitor diário, 7h)</span>`;
+    const ic = (ok, lab, tt) => `<span title="${esc(tt)}" style="display:inline-block;margin:0 4px 2px 0;padding:2px 7px;border-radius:6px;font-size:11px;font-weight:700;border:1px solid ${ok?'var(--hair)':'var(--crit)'};color:${ok?'var(--muted)':'var(--crit)'};background:${ok?'transparent':'rgba(220,60,60,.08)'}">${ok?'✓':'⚠'} ${lab}</span>`;
+    const b = g.bgt||{}, v = g.views||{}, f = g.folga||{}, m = g.mc||{};
+    return ic(b.ok!==false, 'BGT', `BGT site ${f2(b.base)} → ${f2(b.hoje)} (${b.var_pct!=null?(b.var_pct>0?'+':'')+b.var_pct+'%':'—'}) · atacado ${f2(b.base_b2b)} → ${f2(b.hoje_b2b)} (${b.var_b2b_pct!=null?(b.var_b2b_pct>0?'+':'')+b.var_b2b_pct+'%':'—'}) · dispara com ≥ 2%`)
+      + ic(v.ok!==false, `${v.acum??0} views`, `views GA4 (Brasil) desde a efetivação: ${v.acum??0} · dispara com ≥ ${v.limite||200}`)
+      + ic(f.ok!==false, `cob ${f.hoje!=null?f.hoje:'—'}m`, `cobertura ${f.base} → ${f.hoje} meses · dispara ao cruzar 0,5 mês (para cima ou para baixo)`)
+      + ic(m.ok!==false, `MC ${m.hoje_s1!=null?Math.round(m.hoje_s1)+'%':'—'}·${m.hoje_30!=null?Math.round(m.hoje_30)+'%':'—'}`, `MC 002 s1 · 30d como % do ritmo anual: na efetivação ${m.base_s1!=null?Math.round(m.base_s1)+'%':'—'} · ${m.base_30!=null?Math.round(m.base_30)+'%':'—'}; hoje ${m.hoje_s1!=null?Math.round(m.hoje_s1)+'%':'—'} · ${m.hoje_30!=null?Math.round(m.hoje_30)+'%':'—'} · dispara se estava ≥ 100% e caiu abaixo`)
+      + `<br><span class="gr">checado ${dt(g.checado_em)}${(g.disparou||[]).length?' · <b style="color:var(--crit)">'+esc(g.disparou.join(' · '))+'</b>':''}</span>`;
+  };
+
+  const linha = (it, i) => {
+    const d = it.dados||{}, ia = it.ia||{}, cu = d.custo;
+    const fs = it.final_site!=null ? +it.final_site : null, fa = it.final_atac!=null ? +it.final_atac : null;
+    const [stx, stc] = STC[it.status] || [it.status, 'var(--muted)'];
+    const ev0 = evDe(it.cod)[0];
+    const edit = pode && marcavel(it);
+    const inp = (id, v, w) => edit
+      ? `<input type="number" step="0.01" data-${id}="${esc(it.cod)}" value="${v!=null?(+v).toFixed(2):''}" style="width:${w||88}px;text-align:right;font-weight:700;padding:3px 6px">`
+      : `<b>${f2(v)}</b>`;
+    const bgtD = d.bgt_vs_pre!=null ? chip((d.bgt_vs_pre>=0?'▲':'▼')+' '+pc(d.bgt_vs_pre), d.bgt_vs_pre>=0.10?'var(--crit)':null, `BGT vs leitura pré-BF (${f2(d.bgt_pre)})`) : '';
+    const porF = fs ? +(fs/PIX).toFixed(2) : null;
+    return `<tr data-row="${i}" style="${it.status==='revisar'?'background:rgba(220,60,60,.05)':it.status==='efetivado'?'background:rgba(40,160,90,.05)':''}">
+      ${td(`<input type="checkbox" data-chk="${esc(it.cod)}" ${marcado(it)?'checked':''} ${edit?'':'disabled'} style="width:16px;height:16px;cursor:${edit?'pointer':'default'}">`,'text-align:center')}
+      ${td(`<b>${esc(it.cod)}</b> <span class="gr">${esc((it.descricao||'').slice(0,34))}</span><br>
+        ${chip(esc(it.regra||''), it.regra&&it.regra.startsWith('acima')?'var(--lar)':null, esc(it.motivo||''))}
+        ${it.grupo_teste?chip('teste '+esc(it.grupo_teste)+' · '+(it.grupo_teste==='A'?'+10%':'+17%'), 'var(--accent)', 'grupo de teste: alvo sobre a BGT'):''}
+        ${chip(stx, stc, it.status==='efetivado'?'na loja desde '+dt(it.efetivado_em):it.status==='revisar'?'um gatilho disparou — reveja o preço e efetive de novo':'')}
+        ${it.revisao_n?chip('revisão nº '+it.revisao_n,null,''):''}
+        ${BL[it.cod]?chip('🖤 no cofre BF', 'var(--accent)', `ainda tem desconto BF na loja (−${(+BL[it.cod].desconto).toFixed(0)}%). Faça o 📤 das telas na 🖤 antes de efetivar: senão o executor manda o novo padrão para o cofre e a loja só recebe no reenvio`):''}`,'min-width:250px')}
+      ${td(`<b>${d.estoque!=null?Math.round(d.estoque):'—'}</b> un<br><span style="${d.cob!=null&&d.cob<0.5?'color:var(--crit);font-weight:700':''}">${d.cob!=null?d.cob.toFixed(1).replace('.',','):'—'} m</span>${d.transito?`<br><span class="gr">trânsito ${Math.round(d.transito)}</span>`:''}${d.fila&&d.fila!=='OK'?`<br><span class="gr">${esc(d.fila)}</span>`:''}`,'text-align:right;white-space:nowrap')}
+      ${td(`<b>${d.un_mes_pre!=null?(+d.un_mes_pre).toFixed(0):'—'}</b><span class="gr">/mês</span>${d.un_mes_bf!=null?`<br><span class="gr">BF ${(+d.un_mes_bf).toFixed(0)}/mês</span>`:''}<br><span class="gr">${d.views30!=null?Math.round(d.views30):'—'} v · ${d.compras30!=null?Math.round(d.compras30):'—'} c</span>`,'text-align:right;white-space:nowrap')}
+      ${td(`<span style="${mcCor(d.mc_hoje)}">${d.mc_hoje!=null?pc(d.mc_hoje):'—'}</span> → <b style="${mcCor(mcS(fs,cu))}">${mcS(fs,cu)!=null?pc(mcS(fs,cu)):'—'}</b>${d.mc_idx_s1!=null||d.mc_idx_30!=null?`<br><span class="gr" title="MC 002 s1 · 30d como % do ritmo anual (mesma régua da CTRL)">ritmo ${d.mc_idx_s1!=null?Math.round(d.mc_idx_s1)+'%':'—'} · ${d.mc_idx_30!=null?Math.round(d.mc_idx_30)+'%':'—'}</span>`:''}`,'text-align:right;white-space:nowrap')}
+      ${td(`<b>${f2(d.hoje)}</b>${d.na_bf?` <span class="gr" title="preço na loja ainda com desconto BF">BF</span>`:''}<br><span class="gr" title="preço padrão (tabela cheia à vista) — ponto de partida da regra">padrão ${f2(d.padrao)}</span>`,'text-align:right;white-space:nowrap')}
+      ${td(`<b>${f2(d.bgt)}</b> ${bgtD}<br><span class="gr">${d.bgt_data?dd(d.bgt_data+'T12:00:00'):''}${d.gap_hoje!=null?` · hoje ${pc(d.gap_hoje)}`:''}</span><br><span class="gr">atac. ${f2(d.bgt_b2b)}</span>`,'text-align:right;white-space:nowrap')}
+      ${td(`${inp('fs', fs)}<br><span class="gr" data-fsinfo="${esc(it.cod)}">${fs&&d.bgt?`vs BGT <b>${pc(fs/d.bgt-1)}</b>`:''}${fs&&d.hoje?` · vs hoje ${pc(fs/d.hoje-1)}`:''}${porF?`<br>POR ${f2(porF)} · DE ${f2(dePor(porF))}`:''}</span>${it.alvo_site!=null&&fs!=null&&Math.abs(+it.alvo_site-fs)>0.005?`<br><span class="gr">regra: ${f2(it.alvo_site)}</span>`:''}`,'text-align:right;white-space:nowrap')}
+      ${td(`<span class="gr">${f2(d.atac_hoje)} →</span> ${inp('fa', fa, 80)}<br><span class="gr" data-fainfo="${esc(it.cod)}">${fa&&d.bgt_b2b?`vs BGT atac. <b>${pc(fa/d.bgt_b2b-1)}</b>`:''}${fa&&cu!=null?` · MC ${pc(mcA(fa,cu))}`:''}</span><br><span class="gr" title="${esc(it.motivo_atac||'')}">${esc((it.motivo_atac||'').slice(0,34))}</span>`,'text-align:right;white-space:nowrap')}
+      ${td(`<span data-ia="${i}" style="cursor:pointer">${chip('🧠 '+esc(ia.veredito||'—'), IAC[ia.veredito]||null, 'clique: motivo, risco e preços da IA')}</span>${ia.site?`<br><span class="gr">site ${f2(ia.site)}${ia.atac?' · atac '+f2(ia.atac):''}</span>`:''}`,'white-space:nowrap')}
+      ${td(gatilhoCel(it),'min-width:230px')}
+      ${td(ev0?`<span class="gr">${esc(ev0.tipo)} · ${dt(ev0.quando)}<br>${esc((ev0.autor||'').split('@')[0])}</span>`:'<span class="gr">—</span>','white-space:nowrap')}
+    </tr>
+    <tr id="paIa${i}" hidden><td colspan="12" style="padding:8px 14px 12px;background:var(--surface2);font-size:12.5px">
+      <b>IA (${esc(ia.origem||'diagnostico')}, ${dt(ia.em)}):</b> veredito <b>${esc(ia.veredito||'—')}</b>${ia.site?` · site ${f2(ia.site)}`:''}${ia.atac?` · atacado ${f2(ia.atac)}`:''}
+      <div style="margin-top:4px"><b>Motivo:</b> ${esc(ia.motivo||'—')}</div>
+      <div><b>Risco:</b> ${esc(ia.risco||'—')}</div>
+      <div style="margin-top:4px"><b>Regra:</b> ${esc(it.regra||'')} — ${esc(it.motivo||'')}<br><b>Atacado:</b> ${esc(it.motivo_atac||'')}</div>
+      ${edit&&(ia.site||ia.atac)?`<button class="btn" data-usaia="${esc(it.cod)}" style="margin-top:8px;padding:5px 14px;font-size:12px">usar os preços da IA nas caixas</button>`:''}
+      ${evDe(it.cod).length?`<details style="margin-top:8px"><summary style="cursor:pointer">histórico (${evDe(it.cod).length})</summary><ul style="margin:4px 0 0 18px">${evDe(it.cod).slice(0,12).map(e=>`<li>${dt(e.quando)} · <b>${esc(e.tipo)}</b> · ${esc((e.autor||'').split('@')[0])}${e.detalhe?' · <span class="gr">'+esc(JSON.stringify(e.detalhe).slice(0,160))+'</span>':''}</li>`).join('')}</ul></details>`:''}
+    </td></tr>`;
+  };
+
+  C.innerHTML = `
+    <p style="margin:0 0 10px;color:var(--muted);font-size:12.5px">Piloto com <b>10 telas de notebook</b>: o motor propõe o preço pela regra do plano de saída da BF (preço × BGT), a IA dá o parecer com os dados completos do produto, e <b>você</b> ajusta e efetiva. Igual à 🖤: <b>nada vai para a loja</b> sem marcar no ✓, ver a prévia e confirmar no 📤. Depois de efetivado, o monitor diário (7h, após a carga do Hub) vigia os 4 gatilhos; se um disparar, a tela volta para <b>REVISAR</b> com novo alvo da regra e novo parecer da IA.</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:10px;margin-bottom:12px">
+      <div class="tablecard" style="padding:10px 14px;font-size:12.5px"><b>Regras do preço (plano telas v2 · CEO 01/12)</b>
+        <ul style="margin:6px 0 0 16px;padding:0;line-height:1.5">
+          <li><b>Abaixo da BGT</b>: R$ 1 a 5 mais barato, folga fixa por produto (nunca colado, para não denunciar que acompanhamos).</li>
+          <li><b>Acima da BGT só em teste</b>: grupo <b>A = +10%</b>, grupo <b>B = +17%</b> sobre a BGT. Leitura em 2 semanas por unidades e margem − Ads.</li>
+          <li><b>Teto +20%</b> por degrau sobre o preço de partida. <b>BGT subiu ≥ 10% de uma vez</b>: subimos 70% da alta deles.</li>
+          <li><b>Sem estoque não mexe</b> · cobertura ≥ 12 meses fica abaixo da BGT · piso de MC 30% no site.</li>
+          <li><b>Atacado (001)</b>: segue a BGT atacado para cima com as mesmas regras, nunca baixa, sempre abaixo do site.</li>
+        </ul></div>
+      <div class="tablecard" style="padding:10px 14px;font-size:12.5px"><b>Gatilhos que reabrem a revisão (vigiados todo dia)</b>
+        <ol style="margin:6px 0 0 18px;padding:0;line-height:1.5">
+          <li><b>BGT mudou</b> ≥ 2% (site ou atacado) desde a efetivação.</li>
+          <li><b>≥ 200 views</b> (GA4 Brasil) desde a efetivação.</li>
+          <li><b>Cobertura cruzou 0,5 mês</b>, para cima ou para baixo.</li>
+          <li><b>MC 002 s1 ou 30d</b> estava ≥ 100% do ritmo anual e caiu abaixo.</li>
+        </ol>
+        <p class="gr" style="margin:6px 0 0">Disparou → a regra recalcula o alvo (partida = preço vigente, BGT de referência = a da efetivação), a IA opina de novo e a tela fica marcada ⚠ REVISAR. Script: precificador/pauto_monitor.py.</p></div>
+    </div>
+    <div style="display:flex;gap:12px;align-items:center;margin:0 0 8px;flex-wrap:wrap">
+      <span class="gr" id="paResumo" style="font-weight:600;font-size:12.5px">${resumo()}</span>
+      ${pode?`<button class="btn" id="paVer" style="padding:8px 22px;font-weight:800;font-size:13px">👁 VER O QUE VAI MUDAR</button>`:`<span class="gr">só o CEO marca e efetiva neste piloto — os demais acompanham</span>`}
+      <span id="paMsg" class="gr"></span>
+    </div>
+    <div id="paPreview"></div>
+    <div class="tablecard"><div class="tscroll"><table style="width:100%;min-width:1500px"><thead><tr>
+      ${th('✓','marcar para efetivar')}${th('referência · regra · status')}${th('estoque<br>cob.','estoque útil (un) e cobertura em meses (estoque ÷ média de venda)')}${th('venda site<br>views·compras 30d','unidades/mês no site antes da BF (e durante a BF) · views e compras GA4 Brasil 30d')}
+      ${th('MC site<br>hoje → final','lucro unitário ÷ preço (modelo do Hub: 0,85×P − 1,3×custo − 15) · ritmo = MC s1 · 30d vs o ano')}${th('site hoje<br>padrão','à vista (PIX) na loja hoje; padrão = tabela cheia à vista (ponto de partida)')}
+      ${th('BGT à vista<br>Δ vs pré-BF · atac.','menor preço à vista do concorrente (BGT) na última coleta; ▲ = quanto subiu desde a leitura pré-BF')}${th('PREÇO FINAL site<br>(à vista)','o que vai para a loja: editável. POR = à vista ÷ 0,95; DE = ⌈POR×1,35/10⌉×10 − 0,10')}
+      ${th('atacado<br>hoje → final','tabela 001: nunca baixa; sempre abaixo do site')}${th('IA','parecer da IA (edge function diagnostico, claude-opus-5) sobre a proposta, com os dados completos do produto')}${th('gatilhos','os 4 sinais vigiados após efetivar')}${th('último evento')}
+    </tr></thead><tbody id="paBody">${IT.map(linha).join('')}</tbody></table></div></div>
+    <p class="gr" style="margin:8px 0 0">Insumos do Hub (D-1) atualizados pelo monitor; proposta e IA da rodada de 01/12/26 (plano telas v2). Efetivar grava uma ação de preço (acoes_preco, status executar) por tela: o executor do HUB aplica na DA1060 em ~2 min — site POR e DE na 002/10, atacado na 001/01.</p>`;
+
+  // ---------- interações
+  const byCod = Object.fromEntries(IT.map(i => [i.cod, i]));
+  const evento = async (cod, tipo, detalhe) => { try{ await sb.from('pauto_eventos').insert({cod, tipo, detalhe, autor: st.email}); }catch(e){} };
+  const salva = async (it, patch) => {
+    const {error} = await sb.from('pauto_itens').update({...patch, atualizado_em: new Date().toISOString()}).eq('id', it.id);
+    if(error){ $('#paMsg').innerHTML = '<span style="color:var(--crit)">erro ao gravar: '+esc(error.message)+'</span>'; return false; }
+    Object.assign(it, patch); return true;
+  };
+  document.querySelectorAll('[data-ia]').forEach(el => el.onclick = () => { const f = $('#paIa'+el.dataset.ia); f.hidden = !f.hidden; });
+  document.querySelectorAll('[data-chk]').forEach(cb => cb.onchange = async () => {
+    const it = byCod[cb.dataset.chk]; if(!it) return;
+    const novo = cb.checked ? 'aprovado' : (it.revisao_n ? 'revisar' : 'proposto');
+    if(await salva(it, {status: novo, decidido_por: st.email})){ evento(it.cod, cb.checked?'marcou':'desmarcou', {final_site: it.final_site, final_atac: it.final_atac}); $('#paResumo').textContent = resumo(); }
+    else cb.checked = !cb.checked;
+  });
+  const onEdit = (sel, campo) => document.querySelectorAll(sel).forEach(inp => inp.onchange = async () => {
+    const it = byCod[inp.dataset.fs || inp.dataset.fa]; if(!it) return;
+    const v = inp.value === '' ? null : Math.round(+inp.value*100)/100;
+    if(await salva(it, {[campo]: v})){ evento(it.cod, 'editou', {[campo]: v}); renderPrecoAuto(); }
+  });
+  onEdit('[data-fs]', 'final_site'); onEdit('[data-fa]', 'final_atac');
+  document.querySelectorAll('[data-usaia]').forEach(b => b.onclick = async () => {
+    const it = byCod[b.dataset.usaia]; const ia = it.ia||{}; const p = {};
+    if(ia.site) p.final_site = ia.site; if(ia.atac) p.final_atac = ia.atac;
+    if(await salva(it, p)){ evento(it.cod, 'editou', {...p, origem:'IA'}); renderPrecoAuto(); }
+  });
+
+  // ---------- prévia + efetivar (CEO)
+  const prev = $('#paVer');
+  if(prev) prev.onclick = () => {
+    const sel = IT.filter(marcado);
+    if(!sel.length){ $('#paPreview').innerHTML = '<p class="gr" style="margin:6px 0 10px">Nenhuma tela marcada. Marque no ✓ e clique de novo.</p>'; return; }
+    const L = sel.map(it => {
+      const d = it.dados||{}, fs = +it.final_site, fa = it.final_atac!=null ? +it.final_atac : null;
+      const mudaS = fs>0 && d.hoje!=null && Math.abs(fs-d.hoje)>0.005, mudaA = fa>0 && d.atac_hoje!=null && Math.abs(fa-d.atac_hoje)>0.005;
+      const por = fs>0 ? +(fs/PIX).toFixed(2) : null;
+      const av = [];
+      if(fa && fs && fa >= fs) av.push('ATACADO ≥ SITE');
+      if(mcS(fs, d.custo)!=null && mcS(fs, d.custo) < 0.30) av.push('MC site < 30%');
+      if(d.hoje && fs/d.hoje-1 > 0.20) av.push('salto > 20% vs hoje');
+      if(d.padrao && fs/d.padrao-1 > 0.205) av.push('acima do teto de +20% sobre o padrão');
+      if(d.estoque!=null && d.estoque <= 0) av.push('sem estoque');
+      if(BL[it.cod]) av.push('🖤 ainda no cofre BF — novo padrão vai pro cofre e a loja só recebe no reenvio da 🖤');
+      return {it, d, fs, fa, mudaS, mudaA, por, av};
+    });
+    $('#paPreview').innerHTML = `<div class="tablecard" style="padding:10px 14px;margin:0 0 12px;border-color:var(--accent)">
+      <b>Prévia — ${L.length} tela(s) marcada(s)</b> <span class="gr">(o que o executor vai gravar na DA1060)</span>
+      <table style="width:100%;margin-top:6px"><thead><tr>${th('tela')}${th('site à vista')}${th('POR · DE')}${th('atacado')}${th('avisos')}</tr></thead><tbody>
+      ${L.map(x => `<tr><td style="padding:4px 8px"><b>${esc(x.it.cod)}</b> <span class="gr">${esc(x.it.regra||'')}${x.it.grupo_teste?' · teste '+esc(x.it.grupo_teste):''}</span></td>
+        <td style="padding:4px 8px;white-space:nowrap">${x.mudaS?`${f2(x.d.hoje)} → <b style="color:${x.fs>x.d.hoje?'var(--good)':'var(--crit)'}">${f2(x.fs)}</b> (${pc(x.fs/x.d.hoje-1)})`:`<span class="gr">${f2(x.fs)} — sem mudança</span>`}</td>
+        <td style="padding:4px 8px;white-space:nowrap" class="gr">${x.por?`${f2(x.por)} · ${f2(dePor(x.por))}`:'—'}</td>
+        <td style="padding:4px 8px;white-space:nowrap">${x.mudaA?`${f2(x.d.atac_hoje)} → <b style="color:var(--good)">${f2(x.fa)}</b> (${pc(x.fa/x.d.atac_hoje-1)})`:`<span class="gr">${f2(x.fa)} — sem mudança</span>`}</td>
+        <td style="padding:4px 8px;font-size:12px;color:var(--crit)">${esc(x.av.join(' · '))}</td></tr>`).join('')}</tbody></table>
+      <div style="display:flex;gap:12px;align-items:center;margin-top:10px;flex-wrap:wrap">
+        <button class="btn" id="paGo" style="padding:9px 26px;font-weight:800;font-size:13.5px">📤 EFETIVAR ${L.length} tela(s)</button>
+        <span class="gr">grava ${L.filter(x=>x.mudaS||x.mudaA).length} ação(ões) de preço para o executor (≈2 min até a loja) e passa a vigiar os gatilhos</span>
+        ${L.some(x=>x.av.some(a=>a.startsWith('ATACADO')||a.startsWith('acima do teto')))?'<span style="color:var(--crit);font-weight:700">há avisos vermelhos — confira antes</span>':''}
+      </div></div>`;
+    $('#paGo').onclick = async () => {
+      const btn = $('#paGo'); btn.disabled = true; btn.textContent = 'gravando…';
+      const agora = new Date().toISOString(); let ok = 0, err = [];
+      for(const x of L){
+        try{
+          let acaoId = null;
+          if(x.mudaS || x.mudaA){
+            const ia = x.it.ia||{};
+            const row = {cod: x.it.cod, canal: '002', status: 'executar', aprovado_por: st.email,
+              preco_atual: x.d.hoje!=null ? +x.d.hoje : null, preco_sugerido: x.mudaS ? x.fs : null, de_sugerido: x.mudaS && x.por ? +dePor(x.por).toFixed(2) : null,
+              atac_atual: x.d.atac_hoje!=null ? +x.d.atac_hoje : null, atac_sugerido: x.mudaA ? x.fa : null,
+              diagnostico: '🧠 precificação automática — telas (piloto)',
+              justificativa: `${x.it.regra||''}${x.it.grupo_teste?' · teste '+x.it.grupo_teste:''}: ${x.it.motivo||''} | atacado: ${x.it.motivo_atac||''}${ia.veredito?` | IA ${ia.veredito}: ${(ia.motivo||'').slice(0,300)}`:''}`.slice(0,900),
+              obs: `pauto · regra ${x.it.regra||''}${x.it.revisao_n?' · revisão '+x.it.revisao_n:''} · BGT ${f2(x.d.bgt)}`};
+            const {data, error} = await sb.from('acoes_preco').insert(row).select('id').single();
+            if(error) throw error; acaoId = data.id;
+          }
+          const base = {site: x.fs, atac: x.fa, bgt: x.d.bgt??null, bgt_b2b: x.d.bgt_b2b??null, bgt_data: x.d.bgt_data??null, cob: x.d.cob??null, estoque: x.d.estoque??null,
+            mc_s1_idx: x.d.mc_idx_s1??null, mc_30_idx: x.d.mc_idx_30??null, views30: x.d.views30??null, desde: agora};
+          const ok2 = await salva(x.it, {status:'efetivado', efetivado_em: agora, decidido_por: st.email, acao_preco_id: acaoId, base, gatilhos: null});
+          if(!ok2) throw new Error('não gravou pauto_itens');
+          await evento(x.it.cod, 'efetivou', {site: x.fs, atac: x.fa, acao_preco_id: acaoId, muda_site: x.mudaS, muda_atac: x.mudaA, revisao_n: x.it.revisao_n||0});
+          ok++;
+        }catch(e){ err.push(x.it.cod+': '+(e.message||e)); }
+      }
+      $('#paMsg').innerHTML = `<b style="color:var(--good)">${ok} efetivada(s)</b>${err.length?` · <span style="color:var(--crit)">erros: ${esc(err.join('; '))}</span>`:''}`;
+      renderPrecoAuto();
+    };
+  };
+}
+
 /* ---------- 🤖 Estratégias automatizadas (CEO 25/11/26) ---------- */
 async function renderEstrategias(){
   const C = $('#conteudo');
