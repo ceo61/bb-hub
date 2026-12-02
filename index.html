@@ -330,7 +330,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261201-235630';
+const BUILD='20261202-001912';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -6249,7 +6249,7 @@ clique: abrir na CTRL (extrato semanal)</title></circle>`; }
    ✅ Confirmar (vira ação de preço — mesmo fluxo do "Aprovar selecionados") · ✏️ Alterar (abre o extrato com o preço
    proposto nas caixas) · ✖ Descartar. Nada muda na loja sem passar pela fila de revisão da CTRL.
    Tabelas: ctrl_ia_regras (grupo → regras/params), ctrl_ia_teste (cod → grupo de teste A/B), ctrl_ia_runs (rodadas). */
-const CTRL_IA = {regras:{}, teste:{}, runs:{}, bgt30:{}, bgt30data:null, ult:{}, gatilho:{}, itens:{}, ok:false, painel:[], rodando:false};
+const CTRL_IA = {regras:{}, teste:{}, runs:{}, bgt30:{}, bgt30data:null, ult:{}, gatilho:{}, itens:{}, hist:{}, ok:false, painel:[], rodando:false};
 async function ctrlIaCarrega(){
   try{
     CTRL_IA.regras={}; (await tudo('ctrl_ia_regras',{eq:[]})).forEach(r=>CTRL_IA.regras[r.grupo]=r);
@@ -6479,7 +6479,7 @@ function ctrlIaFatos(m){
     bgt:cc.cc_avista?+cc.cc_avista:null, bgt_data:cc.data||null, bgt_fora_desde:(!cc.cc_avista&&CTRL_IA.ult[m.cod]?.data)||null, bgt_ultimo:(!cc.cc_avista&&CTRL_IA.ult[m.cod]?.cc_avista)?+CTRL_IA.ult[m.cod].cc_avista:null, bgt_b2b:cc.cc_b2b?+cc.cc_b2b:null, bgt30:b30.cc_avista?+b30.cc_avista:null, bgt30_b2b:b30.cc_b2b?+b30.cc_b2b:null, bgt30_data:CTRL_IA.bgt30data,
     estoque:saldo, transito:+m._transito||0, giro, cob: giro>0?saldo/giro:(saldo>0?99:0), views28:+m._views||0, conv:m._conv!=null?+m._conv:null,
     lucro_s1:m._lucroS1, lucro_30:m._lucro30, mc_idx_s1: r?idx(r.sem1,7):null, mc_idx_30: r?idx(r.mc30,30):null,
-    ads_s1:aj?+aj.ads_sem1||0:null, ads30:aj?+aj.ads30||0:null, geracao:m.geracao, classe:m._classe, mk_site:m.mk_site, alvo_mk:m._alvo};
+    ads_s1:aj?+aj.ads_sem1||0:null, ads30:aj?+aj.ads30||0:null, geracao:m.geracao, classe:m._classe, mk_site:m.mk_site, alvo_mk:m._alvo, hist:CTRL_IA.hist?.[m.cod]||null};
 }
 function ctrlIaPergunta(f, reg, pr){
   const R=CTRL_IA.regras[f.grupo];
@@ -6490,14 +6490,86 @@ function ctrlIaPergunta(f, reg, pr){
     `BGT à vista: ${f.bgt?n(f.bgt):(f.bgt_fora_desde?`FORA DO AR desde ${f.bgt_fora_desde} (o concorrente ficou sem o produto; último preço visto ${n(f.bgt_ultimo)}, NÃO usar como referência)`:'sem rastreio')}${f.bgt_data?` (lida em ${f.bgt_data})`:''}; há 30 dias era ${n(f.bgt30)} (${f.bgt&&f.bgt30?p(f.bgt/f.bgt30-1):'—'}). BGT atacado: ${n(f.bgt_b2b)} (há 30 dias ${n(f.bgt30_b2b)}).\n`+
     `Estoque útil ${f.estoque} un (+${f.transito} em trânsito), giro ${f.giro.toFixed(1)} un/mês, cobertura ${Math.min(f.cob,99).toFixed(1)} meses. Views 28d ${f.views28}, conversão ${f.conv!=null?f.conv.toFixed(1)+'%':'—'}. `+
     `Lucro total (3 canais) última semana ${n(f.lucro_s1)}, 30d ${n(f.lucro_30)}. MC 002 vs ritmo anual: s1 ${f.mc_idx_s1!=null?f.mc_idx_s1.toFixed(0)+'%':'—'} · 30d ${f.mc_idx_30!=null?f.mc_idx_30.toFixed(0)+'%':'—'}. Ads 30d ${n(f.ads30)}. Geração ${f.geracao||'—'}, curva ${f.classe||'—'}.\n`+
+    (ctrlIaHistTexto(f)?ctrlIaHistTexto(f)+'\n':'')+
     `PROPOSTA DA REGRA: site à vista ${n(pr.site)} (${f.hoje?p(pr.site/f.hoje-1):'—'} vs hoje, ${f.bgt?p(pr.site/f.bgt-1):'—'} vs BGT) — '${reg.regra}': ${reg.motivo}. Atacado ${n(pr.atac)} (${pr.motivo_atac}).${CTRL_IA.teste[f.cod]?` Produto no GRUPO DE TESTE ${CTRL_IA.teste[f.cod].grupo_teste}.`:''}\n\n`+
-    `Você conhece os dados completos deste produto (histórico de preços, vendas mensais, fase, trânsito, ações anteriores). Avalie a proposta DENTRO das regras acima (não proponha preço fora delas; se estiver em grupo de teste, só mude com motivo forte nos dados). `+
+    `Você conhece os dados completos deste produto (histórico de preços, vendas mensais, fase, trânsito, ações anteriores). Avalie a proposta DENTRO das regras acima (não proponha preço fora delas; se estiver em grupo de teste, só mude com motivo forte nos dados). SAÍDA DA BLACK FRIDAY: se o histórico mostra que o produto acabou de sair do desconto, compare com o preço da semana passada, não só com o de hoje — 'manter' o preço de hoje já é uma alta para o cliente. Única exceção às regras: você PODE propor MANTER O PREÇO DA BF como novo padrão (SITE = preço da BF) quando o produto vendia pouco antes, vendeu claramente mais com o desconto — bem acima do que o grupo cresceu na mesma data —, tem estoque sobrando e a MC no preço da BF fica acima do piso; nesse caso comece o MOTIVO com 'manter o preço da BF'. `+
     `Responda EXATAMENTE neste formato, 5 linhas:\nVEREDITO: concordo | ajustar | não mexer\nSITE: <preço à vista em R$>\nATACADO: <preço em R$>\nMOTIVO: <até 2 frases, com números>\nRISCO: <1 frase: o que vigiar>`;
 }
 function ctrlIaParse(t){
   const g=k=>{ const m=(t||'').match(new RegExp(k+'\\s*:\\s*(.+)','i')); return m?m[1].trim():''; };
   const num=s=>{ const m=(s||'').match(/(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2}|\d+\.\d{2}|\d+)/); if(!m) return null; const x=m[1]; return x.includes(',')?+x.replace(/\./g,'').replace(',','.'):+x; };
   const v=g('VEREDITO').toLowerCase(); return {veredito:v.startsWith('concordo')?'concordo':v.startsWith('ajustar')?'ajustar':v.startsWith('n')?'não mexer':(v.slice(0,12)||'—'), site:num(g('SITE')), atac:num(g('ATACADO')), motivo:g('MOTIVO')||(t||'').slice(0,300), risco:g('RISCO'), bruto:t};
+}
+/* --- histórico de preço × venda e saída da BF (CEO 02/12/26: "a IA não sabe o preço que estava na Black Friday — quando diz
+   MANTÉM, na verdade é manter o preço antigo, ou seja, subir já"). Por produto: preço à vista no site (fotos diárias da 002/10),
+   vendas do produto no site por dia e do GRUPO inteiro (controle do efeito da data). O desconto é detectado na série de preço:
+   dias a partir de IA_BF_INI com preço ≥ 1% abaixo da mediana das 4 semanas anteriores. --- */
+const IA_BF_INI='2026-11-10';   // 1º dia de desconto da Black Friday 2026 (fase F1)
+function ctrlIaHistMonta(precos, vendas, grupoDia, custo){
+  const add=(s,k)=>{ const d=new Date(s+'T12:00:00Z'); d.setUTCDate(d.getUTCDate()+k); return d.toISOString().slice(0,10); };
+  const med=a=>{ const b=a.filter(x=>x>0).sort((x,y)=>x-y); if(!b.length) return null; const k=Math.floor(b.length/2); return b.length%2?b[k]:(b[k-1]+b[k])/2; };
+  const P=(precos||[]).map(r=>({d:String(r.snapshot).slice(0,10), p:+r.preco_real})).filter(r=>r.p>0).sort((a,b)=>a.d<b.d?-1:1);
+  if(!P.length) return null;
+  const V={}, G={}; let vmax=null;
+  (vendas||[]).forEach(r=>{ const d=String(r.data).slice(0,10); V[d]=(V[d]||0)+(+r.qtd_b2c||0); if(!vmax||d>vmax) vmax=d; });
+  (grupoDia||[]).forEach(r=>{ const d=String(r.data).slice(0,10); G[d]=(G[d]||0)+(+r.qtd_b2c||0); if(!vmax||d>vmax) vmax=d; });
+  if(!vmax) return null;
+  const nd=(a,b)=>Math.round((new Date(b+'T12:00:00Z')-new Date(a+'T12:00:00Z'))/864e5)+1;
+  const soma=(M,a,b)=>{ let s=0; for(let d=a; d<=b; d=add(d,1)) s+=M[d]||0; return s; };
+  const jan=(a,b)=>{ if(b>vmax) b=vmax; if(b<a) return null; const n=nd(a,b), q=soma(V,a,b), g=soma(G,a,b); return {ini:a, fim:b, preco:med(P.filter(x=>x.d>=a&&x.d<=b).map(x=>x.p)), qtd:q, un_dia:q/n, g_qtd:g, g_un_dia:g/n}; };
+  const out={vmax, hoje_preco:P[P.length-1].p, hoje_data:P[P.length-1].d, semana:jan(add(vmax,-6), vmax), pre:null, bf:null};
+  if(add(IA_BF_INI,60)<out.hoje_data) return out;   // BF já longe: só a última semana
+  const pre=jan(add(IA_BF_INI,-28), add(IA_BF_INI,-1)); out.pre=pre;
+  if(pre&&pre.preco){
+    const desc=P.filter(x=>x.d>=IA_BF_INI&&x.p<pre.preco*0.99);
+    if(desc.length){
+      const ini=desc[0].d, fimP=desc[desc.length-1].d, bf=jan(ini, fimP);
+      if(bf){ bf.preco=med(desc.map(x=>x.p)); bf.desc=bf.preco/pre.preco-1; bf.fim_preco=fimP; bf.ativo=fimP===out.hoje_data;
+        bf.lift=pre.un_dia>0?bf.un_dia/pre.un_dia-1:null; bf.g_lift=pre.g_un_dia>0?bf.g_un_dia/pre.g_un_dia-1:null;
+        bf.mc=custo>0?(0.85*bf.preco-1.3*custo-15)/bf.preco:null;
+        bf.semanas=[]; for(let a=ini; a<=bf.fim; a=add(a,7)){ const w=jan(a, add(a,6)>bf.fim?bf.fim:add(a,6)); if(w) bf.semanas.push(w); }
+        out.bf=bf; }
+    }
+  }
+  return out;
+}
+function ctrlIaHistTexto(f){
+  const h=f.hist; if(!h) return '';
+  const n=v=>v==null?'—':rf2.format(v), u=v=>v==null?'—':v.toFixed(1).replace('.',','), p=v=>v==null||isNaN(v)?'—':(v>0?'+':'')+(v*100).toFixed(0)+'%', dm=s=>s?s.slice(8,10)+'/'+s.slice(5,7):'—';
+  const lin=(rot,w)=>w?`- ${rot} (${dm(w.ini)}–${dm(w.fim)}): à vista ${n(w.preco)} · produto ${Math.round(w.qtd)} un no site (${u(w.un_dia)}/dia) · grupo ${f.grupo} ${u(w.g_un_dia)} un/dia no site`:'';
+  const L=['HISTÓRICO RECENTE NO SITE (preço à vista · vendas do produto no site por dia · vendas do grupo inteiro no site por dia, para separar o efeito da data):'];
+  if(h.pre) L.push(lin('4 semanas antes da Black Friday', h.pre));
+  if(h.bf){
+    h.bf.semanas.forEach((w,i)=>L.push(lin('Black Friday, semana '+(i+1), w)));
+    L.push(`RESUMO DA BLACK FRIDAY: desconto de ${p(h.bf.desc)} (${n(h.pre.preco)} → ${n(h.bf.preco)}) de ${dm(h.bf.ini)} a ${dm(h.bf.fim_preco)}${h.bf.ativo?', e o produto AINDA está com o desconto':''}. Vendas no site: ${Math.round(h.bf.qtd)} un na BF (${u(h.bf.un_dia)}/dia) contra ${Math.round(h.pre.qtd)} un nas 4 semanas antes (${u(h.pre.un_dia)}/dia) = ${p(h.bf.lift)}${(h.bf.qtd<5||h.pre.qtd<5)?' — VOLUME PEQUENO, a variação é pouco confiável':''}; no mesmo período o grupo ${f.grupo} inteiro variou ${p(h.bf.g_lift)} (efeito da data, não do preço). MC do site no preço da BF: ${h.bf.mc!=null?(h.bf.mc*100).toFixed(0)+'%':'—'}.`);
+    if(!h.bf.ativo){ const sp=h.semana?.preco;
+      if(sp&&f.p_site>0&&Math.abs(f.p_site/sp-1)>0.01) L.push(`ATENÇÃO: o preço de hoje (${n(f.p_site)}) está ${p(f.p_site/sp-1)} sobre o da última semana apurada (${n(sp)}, ${dm(h.semana.ini)}–${dm(h.semana.fim)}), que ainda era preço de BF. As vendas recentes aconteceram com desconto; para o cliente, "manter" o preço de hoje já é uma alta.`);
+      else L.push(`O desconto acabou em ${dm(h.bf.fim_preco)}; na última semana apurada (${dm(h.semana?.ini)}–${dm(h.semana?.fim)}) o preço já era o de hoje, então as vendas recentes já são sem desconto.`); }
+  } else if(h.semana) L.push(lin('última semana apurada', h.semana)+(h.pre?' — sem desconto de BF neste produto':''));
+  return L.filter(Boolean).join('\n');
+}
+function ctrlIaEscolha(it){   // preço escolhido na linha do parecer: regra (padrão) · preço da IA · preço da BF
+  const f=it.f||{}, pr=it.pr||{}, ia=it.ia||{}, bf=f.hist?.bf;
+  if(it.usa==='ia'&&ia.site) return {site:ia.site, atac:ia.atac||pr.atac, fonte:'ia'};
+  if(it.usa==='bf'&&bf?.preco){ const s=+bf.preco.toFixed(2); let a=pr.atac;
+    if(a!=null&&a>=s-0.005) a=(f.atac!=null&&f.atac<s-0.005)?f.atac:Math.floor(s-5)+0.9;   // atacado sempre abaixo do site
+    return {site:s, atac:a, fonte:'bf'}; }
+  return {site:pr.site, atac:pr.atac, fonte:'regra'};
+}
+async function ctrlIaHistCarrega(itens){
+  CTRL_IA.hist=CTRL_IA.hist||{};
+  const falta=itens.filter(m=>!(m.cod in CTRL_IA.hist)); if(!falta.length) return;
+  const cods=falta.map(m=>m.cod), grupos=[...new Set(falta.map(m=>m.grupo).filter(Boolean))];
+  const a=new Date(new Date(IA_BF_INI+'T12:00:00Z').getTime()-35*864e5), b=new Date(Date.now()-60*864e5), ini=(a<b?a:b).toISOString().slice(0,10);
+  try{
+    const [pr, vd, gd]=await Promise.all([
+      tudo('fato_precos',{select:'cod,snapshot,preco_real',eq:[['codtab','002'],['filial','10']],mod:q=>q.in('cod',cods).gte('snapshot',ini).order('cod').order('snapshot')}),
+      tudo('fato_vendas_diaria',{select:'cod,data,qtd_b2c',eq:[],mod:q=>q.in('cod',cods).gte('data',ini).order('cod').order('data')}),
+      grupos.length?tudo('vendas_grupo_diaria',{select:'grupo,data,qtd_b2c',eq:[],mod:q=>q.in('grupo',grupos).gte('data',ini).order('grupo').order('data')}):[],
+    ]);
+    const P={}, V={}, G={}; pr.forEach(r=>(P[r.cod]=P[r.cod]||[]).push(r)); vd.forEach(r=>(V[r.cod]=V[r.cod]||[]).push(r)); gd.forEach(r=>(G[r.grupo]=G[r.grupo]||[]).push(r));
+    falta.forEach(m=>{ CTRL_IA.hist[m.cod]=ctrlIaHistMonta(P[m.cod], V[m.cod], G[m.grupo], +m.custo||0); });
+  }catch(e){ console.warn('ctrl_ia hist:', e); }
 }
 async function ctrlIaRodar(out){
   if(CTRL_IA.rodando) return;
@@ -6516,7 +6588,10 @@ async function ctrlIaRodar(out){
   CTRL_IA.rodando=true; const btn=document.getElementById('sgIa'); if(btn){ btn.disabled=true; btn.textContent='🧠 rodando 0/'+itens.length+'…'; }
   const {data:{user}}=await sb.auth.getUser(); const autor=user?.email||st.email||'?';
   const L=itens.map(m=>({cod:m.cod, m, estado:'fila', quando:new Date().toISOString(), autor}));
+  const refazer=itens.map(m=>CTRL_IA.itens[m.cod]).filter(x=>x&&x.runId&&!x.decisao).map(x=>x.runId);   // parecer antigo sem decisão: substituído
+  if(refazer.length) sb.from('ctrl_ia_runs').update({decisao:'refeito', decidido_em:new Date().toISOString()}).in('id',refazer).then(()=>{},()=>{});
   L.forEach(it=>{ CTRL_IA.itens[it.cod]=it; ctrlIaLinha(it.cod); }); ctrlIaBarra();
+  await ctrlIaHistCarrega(itens);   // preço × venda das últimas semanas (saída da BF) — vai nos fatos e no texto da IA
   let feitos=0;
   const um=async it=>{
     const m=it.m, f=ctrlIaFatos(m), R=CTRL_IA.regras[f.grupo];
@@ -6567,12 +6642,13 @@ function ctrlIaSinal(it){
   return {ruim:ruins.length>0, ruins, det};
 }
 function ctrlIaDirecao(it){
-  const f=it.f||{}, pr=it.pr||{}, ia=it.ia||{}, usaIa=it.usa==='ia';
-  const site=usaIa&&ia.site?ia.site:pr.site, atac=usaIa&&ia.atac?ia.atac:pr.atac;
+  // referência = o preço que o cliente via na SEMANA PASSADA (ex.: ainda com o desconto da BF); sem histórico, o de hoje (CEO 02/12/26)
+  const f=it.f||{}, ch=ctrlIaEscolha(it), sp=f.hist?.semana?.preco;
+  const base=sp>0&&f.p_site>0&&Math.abs(sp/f.p_site-1)>0.01?sp:f.p_site, vsSem=base!==f.p_site;
   let v=0, canal='site';
-  if(site!=null&&f.p_site>0&&Math.abs(site-f.p_site)>0.005) v=site/f.p_site-1;
-  else if(atac!=null&&f.atac>0&&Math.abs(atac-f.atac)>0.005){ v=atac/f.atac-1; canal='atacado'; }
-  return {v, canal, dir:v>0?'sobe':v<0?'desce':'mantém'};
+  if(ch.site!=null&&base>0&&Math.abs(ch.site-base)>0.005) v=ch.site/base-1;
+  else if(!vsSem&&ch.atac!=null&&f.atac>0&&Math.abs(ch.atac-f.atac)>0.005){ v=ch.atac/f.atac-1; canal='atacado'; }
+  return {v, canal, vsSem, base, dir:v>0?'sobe':v<0?'desce':'mantém'};
 }
 function ctrlIaSeta(it){
   const s=ctrlIaSinal(it), d=ctrlIaDirecao(it), cor=s.ruim?'var(--crit)':'var(--good)';
@@ -6580,9 +6656,9 @@ function ctrlIaSeta(it){
     ?`<svg width="46" height="46" viewBox="0 0 46 46" aria-hidden="true"><rect x="4" y="12" width="38" height="8" rx="2" fill="${cor}"/><rect x="4" y="26" width="38" height="8" rx="2" fill="${cor}"/></svg>`
     :`<svg width="46" height="54" viewBox="0 0 46 54" aria-hidden="true"${d.dir==='desce'?' style="transform:rotate(180deg)"':''}><path d="M23 2 L44 27 H31 V52 H15 V27 H2 Z" fill="${cor}"/></svg>`;
   const pct=(d.v>0?'+':'')+(d.v*100).toFixed(0)+'%';
-  const tip=(s.ruim?'VERMELHA — '+s.ruins.join(' · '):'VERDE — nenhum sinal ruim')+'\n'+s.det+'\nDireção: '+(d.dir==='mantém'?'preço mantido':d.dir+' '+pct+(d.canal==='atacado'?' no atacado (site sem mudança)':' no site'));
+  const tip=(s.ruim?'VERMELHA — '+s.ruins.join(' · '):'VERDE — nenhum sinal ruim')+'\n'+s.det+'\nDireção: '+(d.dir==='mantém'?'preço mantido':d.dir+' '+pct+(d.canal==='atacado'?' no atacado (site sem mudança)':' no site'))+(d.vsSem?` — comparado com ${rf2.format(d.base)}, o preço da semana passada (hoje está ${rf2.format(it.f?.p_site)})`:'');
   return `<div title="${esc(tip)}" style="text-align:center;cursor:help;padding-top:2px">${svg}
-    <div style="font-weight:800;color:${cor};font-size:12.5px;line-height:1.2;margin-top:2px">${d.dir==='mantém'?'mantém':d.dir+' '+pct}${d.canal==='atacado'&&d.dir!=='mantém'?'<br><span style="font-weight:600;font-size:11px">no atacado</span>':''}</div>
+    <div style="font-weight:800;color:${cor};font-size:12.5px;line-height:1.2;margin-top:2px">${d.dir==='mantém'?'mantém':d.dir+' '+pct}${d.canal==='atacado'&&d.dir!=='mantém'?'<br><span style="font-weight:600;font-size:11px">no atacado</span>':''}${d.vsSem?'<br><span style="font-weight:600;font-size:11px">vs semana passada</span>':''}</div>
     <div style="font-size:11px;color:${cor};line-height:1.25;margin-top:3px">${s.ruim?esc(s.ruins.slice(0,2).join(' · ')):'sinais bons'}</div></div>`;
 }
 function ctrlIaItemDeRun(r, m){
@@ -6608,12 +6684,15 @@ function ctrlIaSubTr(it){
   let corpo;
   if(it.estado==='fila') corpo=`<span class="gr">🧠 na fila da inteligência…</span>`;
   else {
-    const f=it.f, pr=it.pr, ia=it.ia||{}, usaIa=it.usa==='ia';
-    const site=usaIa&&ia.site?ia.site:pr.site, atac=usaIa&&ia.atac?ia.atac:pr.atac;
+    const f=it.f, pr=it.pr, ia=it.ia||{}, ch=ctrlIaEscolha(it), usaIa=ch.fonte==='ia';
+    const site=ch.site, atac=ch.atac;
+    const hb=f.hist?.bf, temBf=!!(hb&&hb.preco&&!hb.ativo&&Math.abs(hb.preco-f.p_site)>0.5);
+    const u1=v=>v==null?'—':v.toFixed(1).replace('.',','), dm=s=>s?s.slice(8,10)+'/'+s.slice(5,7):'—';
+    const bfLin=hb?`<br><span style="font-size:12px">🖤 <b>BF ${dm(hb.ini)}–${dm(hb.fim_preco)}${hb.ativo?' (ainda ativa)':''}</b>: ${n(hb.preco)} (${p(hb.desc)}) · vendeu ${u1(hb.un_dia)} un/dia no site (${Math.round(hb.qtd??0)} un) vs ${u1(f.hist.pre?.un_dia)} antes (${Math.round(f.hist.pre?.qtd??0)} un): <b>${p(hb.lift)}</b>, grupo ${p(hb.g_lift)}${((hb.qtd??0)<5||(f.hist.pre?.qtd??0)<5)?' · volume pequeno':''} · MC na BF ${hb.mc!=null?p(hb.mc):'—'}</span>`:'';
     const difIa=(ia.site&&Math.abs(ia.site-pr.site)>0.5)||(ia.atac&&pr.atac!=null&&Math.abs(ia.atac-pr.atac)>0.5);
     const mudaS=Math.abs(site-f.p_site)>0.005, mudaA=atac!=null&&f.atac!=null&&Math.abs(atac-f.atac)>0.005;
     const av=[]; if(atac!=null&&atac>=site) av.push('atacado ≥ site'); if(mcS(site,f.custo)!=null&&mcS(site,f.custo)<0.30) av.push('MC site < 30%'); if(f.padrao&&site/f.padrao-1>0.205) av.push('acima do teto de +20%'); if(f.estoque<=0) av.push('sem estoque'); if(it.m&&Math.abs((+it.m.p_site||0)-f.p_site)>0.005) av.push('preço do site mudou desde a rodada: hoje '+n(+it.m.p_site)); if(f.na_bf) av.push('🖤 ainda com BF na loja — o padrão novo vai pro cofre e a 🖤 reaplica');
-    const colRegra=`<div><b>🧠 Regra</b> <span class="chip" title="${esc(pr.motivo)}">${esc(it.reg.regra)}</span>${it.gt&&!String(it.reg.regra).includes('teste')?` <span class="chip" style="color:var(--accent);border-color:var(--accent)">teste ${it.gt}</span>`:''} <span class="gr">${quando}</span>
+    const colRegra=`<div><b>🧠 Regra</b> <span class="chip" title="${esc(pr.motivo)}">${esc(it.reg.regra)}</span>${it.gt&&!String(it.reg.regra).includes('teste')?` <span class="chip" style="color:var(--accent);border-color:var(--accent)">teste ${it.gt}</span>`:''} <span class="gr">${quando}</span>${bfLin}
       <br><b>Site</b> ${n(f.p_site)} → <b style="color:${mudaS?(site>f.p_site?'var(--good)':'var(--crit)'):'var(--muted)'}">${n(site)}</b> <span class="gr">${mudaS?p(site/f.p_site-1):'sem mudança'} · ${f.bgt?'vs BGT '+p(site/f.bgt-1):'sem BGT'} · MC ${mcS(site,f.custo)!=null?p(mcS(site,f.custo)):'—'}</span>
       <br><span class="gr">${esc(pr.motivo)}</span>
       <br><b>Atacado</b> ${n(f.atac)} → <b style="color:${mudaA?'var(--good)':'var(--muted)'}">${n(atac)}</b> <span class="gr">${mudaA?p(atac/f.atac-1):'sem mudança'}${f.bgt_b2b&&atac?' · vs BGT '+p(atac/f.bgt_b2b-1):''}</span>
@@ -6621,7 +6700,7 @@ function ctrlIaSubTr(it){
       ${av.length?`<br><span style="color:var(--crit);font-weight:700">⚠ ${esc(av.join(' · '))}</span>`:''}</div>`;
     const colIa=it.estado==='ia'?'<div><span class="gr">🧠 IA lendo o produto…</span></div>'
       :`<div><span class="chip" style="color:${IAC[ia.veredito]||'var(--muted)'};border-color:${IAC[ia.veredito]||'var(--hair)'};font-weight:700">🧠 IA: ${esc(ia.veredito||'—')}</span> ${ia.site?`<span class="gr">site ${n(ia.site)}${ia.atac?' · atac '+n(ia.atac):''}</span>`:''}
-        ${difIa&&!it.decisao?`<br><label style="font-size:12px;cursor:pointer"><input type="radio" name="usa_${esc(it.cod)}" data-usa="regra" ${!usaIa?'checked':''}> usar a regra</label> <label style="font-size:12px;cursor:pointer;margin-left:8px"><input type="radio" name="usa_${esc(it.cod)}" data-usa="ia" ${usaIa?'checked':''}> usar o preço da IA</label>`:''}
+        ${(difIa||temBf)&&!it.decisao?`<br><label style="font-size:12px;cursor:pointer"><input type="radio" name="usa_${esc(it.cod)}" data-usa="regra" ${ch.fonte==='regra'?'checked':''}> usar a regra</label>${difIa?` <label style="font-size:12px;cursor:pointer;margin-left:8px"><input type="radio" name="usa_${esc(it.cod)}" data-usa="ia" ${ch.fonte==='ia'?'checked':''}> usar o preço da IA</label>`:''}${temBf?` <label style="font-size:12px;cursor:pointer;margin-left:8px" title="manter como novo padrão o preço que vigorou na Black Friday"><input type="radio" name="usa_${esc(it.cod)}" data-usa="bf" ${ch.fonte==='bf'?'checked':''}> 🖤 manter o preço da BF (${n(hb.preco)})</label>`:''}`:''}
         <br><span>${esc(ia.motivo||'')}</span>${ia.risco?`<br><span class="gr"><b>Vigiar:</b> ${esc(ia.risco)}</span>`:''}</div>`;
     const DEC={confirmado:'✅ confirmado', alterado:'✏️ alterado no extrato', descartado:'✖ descartado'};
     const colBtn=it.decisao?`<div><span class="chip" style="font-weight:700">${DEC[it.decisao]||esc(it.decisao)}${it.acaoId?' · ação #'+it.acaoId:''}</span>${it.decisao==='confirmado'?'<br><span class="gr">foi para a fila de revisão</span>':''}</div>`
@@ -6633,8 +6712,8 @@ function ctrlIaSubTr(it){
   }
   tr.innerHTML=`<td style="border-left:3px solid var(--crit);padding:0"></td><td colspan="${Math.max(1,nc-1)}" style="padding:6px 8px 10px;text-align:left;white-space:normal;background:color-mix(in srgb, var(--crit) 3%, var(--surface))"><div style="position:sticky;left:50px;width:${larg}px;font-size:12.5px;line-height:1.45;${it.decisao?'opacity:.6':''}">${corpo}</div></td>`;
   const ok=tr.querySelector('[data-iaok]'); if(ok) ok.onclick=async()=>{ ok.disabled=true; if(await ctrlIaConfirma(it)){ ctrlIaLinha(it.cod); ctrlIaBarra(); } else ok.disabled=false; };
-  const alt=tr.querySelector('[data-iaalt]'); if(alt) alt.onclick=async()=>{ const ia=it.ia||{}, usaIa=it.usa==='ia';
-    it.m._avistaSug=usaIa&&ia.site?ia.site:it.pr.site; if(it.pr.atac!=null) it.m._atacSug=usaIa&&ia.atac?ia.atac:it.pr.atac;
+  const alt=tr.querySelector('[data-iaalt]'); if(alt) alt.onclick=async()=>{ const ch=ctrlIaEscolha(it);
+    it.m._avistaSug=ch.site; if(ch.atac!=null) it.m._atacSug=ch.atac;
     await ctrlIaDecide(it,'alterado'); ctrlIaLinha(it.cod); ctrlIaBarra(); abreExtrato(it.cod, it.m); };
   const no=tr.querySelector('[data-iano]'); if(no) no.onclick=async()=>{ await ctrlIaDecide(it,'descartado'); ctrlIaLinha(it.cod); ctrlIaBarra(); };
   tr.querySelectorAll('[data-usa]').forEach(r=>r.onchange=()=>{ it.usa=r.dataset.usa; ctrlIaLinha(it.cod); });
@@ -6644,14 +6723,14 @@ async function ctrlIaDecide(it, decisao, acaoId){ it.decisao=decisao; it.acaoId=
   if(it.runId){ try{ await sb.from('ctrl_ia_runs').update({decisao, acao_preco_id:acaoId||null, decidido_em:new Date().toISOString()}).eq('id',it.runId); }catch(e){} }
   if(CTRL_IA.runs[it.cod]) Object.assign(CTRL_IA.runs[it.cod],{decisao, acao_preco_id:acaoId||null}); }
 async function ctrlIaConfirma(it){
-  const f=it.f, pr=it.pr, ia=it.ia||{}, usaIa=it.usa==='ia';
-  const site=usaIa&&ia.site?ia.site:pr.site, atac=usaIa&&ia.atac?ia.atac:pr.atac;
+  const f=it.f, pr=it.pr, ia=it.ia||{}, ch=ctrlIaEscolha(it), usaIa=ch.fonte==='ia';
+  const site=ch.site, atac=ch.atac;
   const mudaA=atac!=null&&f.atac!=null&&Math.abs(atac-f.atac)>0.005;
   const {data:{user}}=await sb.auth.getUser();
   const row={cod:f.cod, canal:'002', preco_atual:f.p_site, preco_sugerido:+site.toFixed(2), markup_atual:f.mk_site??null, markup_alvo:f.alvo_mk??null,
-    diagnostico:'🧠 IA · '+it.reg.regra, de_atual:f.de??null, de_sugerido:null, atac_atual:f.atac??null, atac_sugerido:mudaA?+atac.toFixed(2):null,
+    diagnostico:'🧠 IA · '+(ch.fonte==='bf'?'manter preço da BF':it.reg.regra), de_atual:f.de??null, de_sugerido:null, atac_atual:f.atac??null, atac_sugerido:mudaA?+atac.toFixed(2):null,
     ml_atual:f.ml??null, ml_sugerido:null, aprovado_por:user?.email||'?',
-    justificativa:(`${it.reg.regra}: ${pr.motivo}`+(mudaA?` | atacado: ${pr.motivo_atac}`:'')+(ia.veredito?` | IA ${ia.veredito}${usaIa?' (preço da IA)':''}: ${ia.motivo||''}`:'')).slice(0,900),
+    justificativa:((ch.fonte==='bf'?`MANTER O PREÇO DA BF (${rf2.format(site)}) como novo padrão | `:'')+`${it.reg.regra}: ${pr.motivo}`+(mudaA?` | atacado: ${pr.motivo_atac}`:'')+(ia.veredito?` | IA ${ia.veredito}${usaIa?' (preço da IA)':''}: ${ia.motivo||''}`:'')).slice(0,900),
     obs:'POR a gravar: '+(+(site/0.95).toFixed(2))+' (🧠 inteligência na CTRL'+(it.gt?' · teste '+it.gt:'')+(f.bgt?' · BGT '+rf2.format(f.bgt):'')+')'};
   const {data,error}=await sb.from('acoes_preco').insert(row).select('id').single();
   if(error){ alert('Erro ao confirmar '+f.cod+': '+error.message); return false; }
