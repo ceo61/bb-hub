@@ -330,7 +330,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261202-014907';
+const BUILD='20261202-021611';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -6477,9 +6477,10 @@ function ctrlIaTravaIa(f, site, atac){   // o preço da IA só vira recomendaç�
   return null;
 }
 function iaAlvoSite(P, cod, partida, bgt, bgtBase, est, cob, custo, grupoTeste, sitOk, classe, f){
-  const r=iaSaidaBf(P, f, iaAlvoSiteBase(P, cod, partida, bgt, bgtBase, est, cob, custo, grupoTeste, sitOk));   // saída da BF decide antes dos limites da curva
+  const base=iaAlvoSiteBase(P, cod, partida, bgt, bgtBase, est, cob, custo, grupoTeste, sitOk), suspeita=base.regra==='revisar BGT';
+  const r=iaSaidaBf(P, f, base);   // saída da BF decide antes dos limites da curva
   // limites por classe ABC (CEO 02/12/26): dentro de cada curva, até quanto abaixo e até quanto acima da BGT
-  const lim=P.classes?.[classe]; if(!lim||!(bgt>0)||!(est>0)||r.regra==='revisar BGT') return r;
+  const lim=P.classes?.[classe]; if(!lim||!(bgt>0)||!(est>0)||suspeita) return r;   // BGT suspeita (par errado) não serve de régua para a curva
   const r9=p=>iaR90(p,P), mc=p=>(0.85*p-1.3*(custo||0)-15)/p, pct=v=>(v>0?'+':'')+(v*100).toFixed(0)+'%';
   let alvo=r.alvo, regra=r.regra, motivo=r.motivo;
   if(lim.abaixo!=null){ const piso=Math.min(r9(bgt*(1-lim.abaixo)), r9(partida*(1+P.teto)));   // o piso da classe respeita o teto do degrau
@@ -6616,6 +6617,16 @@ function ctrlIaEscolha(it){   // RECOMENDAÇÃO FINAL: a regra (já com a decis�
   if(Math.abs(site-pr.site)<=0.5&&(atac==null||pr.atac==null||Math.abs(atac-pr.atac)<=0.5)) return regra;
   const trava=ctrlIaTravaIa(f, site, atac);
   return trava?{...regra, iaFora:trava}:{site, atac, fonte:'ia'};
+}
+function ctrlIaLinhaAcao(it, email, nota){   // a ação de preço que a recomendação vira (Confirmar, Aprovar selecionados e aplicador por fora gravam a MESMA linha)
+  const f=it.f, pr=it.pr, ia=it.ia||{}, ch=ctrlIaEscolha(it), usaIa=ch.fonte==='ia';
+  const site=ch.site, atac=ch.atac;
+  const mudaA=atac!=null&&f.atac!=null&&Math.abs(atac-f.atac)>0.005;
+  return {cod:f.cod, canal:'002', preco_atual:f.p_site, preco_sugerido:+site.toFixed(2), markup_atual:f.mk_site??null, markup_alvo:f.alvo_mk??null,
+    diagnostico:'🧠 IA · '+(ch.fonte==='ia'?'IA ajustou · ':'')+it.reg.regra, de_atual:f.de??null, de_sugerido:null, atac_atual:f.atac??null, atac_sugerido:mudaA?+atac.toFixed(2):null,
+    ml_atual:f.ml??null, ml_sugerido:null, aprovado_por:email||'?',
+    justificativa:((ch.fonte==='ia'?`recomendação = preço da IA (a regra daria ${rf2.format(pr.site)}) | `:'')+`${it.reg.regra}: ${pr.motivo}`+(mudaA?` | atacado: ${pr.motivo_atac}`:'')+(ia.veredito?` | IA ${ia.veredito}${usaIa?' (preço da IA)':''}: ${ia.motivo||''}`:'')).slice(0,900),
+    obs:'POR a gravar: '+(+(site/0.95).toFixed(2))+' (🧠 inteligência na CTRL'+(nota?' · '+nota:'')+(it.gt?' · teste '+it.gt:'')+(f.bgt?' · BGT '+rf2.format(f.bgt):'')+')'};
 }
 async function ctrlIaHistCarrega(itens){
   CTRL_IA.hist=CTRL_IA.hist||{};
@@ -6788,11 +6799,7 @@ async function ctrlIaConfirma(it){
   const site=ch.site, atac=ch.atac;
   const mudaA=atac!=null&&f.atac!=null&&Math.abs(atac-f.atac)>0.005;
   const {data:{user}}=await sb.auth.getUser();
-  const row={cod:f.cod, canal:'002', preco_atual:f.p_site, preco_sugerido:+site.toFixed(2), markup_atual:f.mk_site??null, markup_alvo:f.alvo_mk??null,
-    diagnostico:'🧠 IA · '+(ch.fonte==='ia'?'IA ajustou · ':'')+it.reg.regra, de_atual:f.de??null, de_sugerido:null, atac_atual:f.atac??null, atac_sugerido:mudaA?+atac.toFixed(2):null,
-    ml_atual:f.ml??null, ml_sugerido:null, aprovado_por:user?.email||'?',
-    justificativa:((ch.fonte==='ia'?`recomendação = preço da IA (a regra daria ${rf2.format(pr.site)}) | `:'')+`${it.reg.regra}: ${pr.motivo}`+(mudaA?` | atacado: ${pr.motivo_atac}`:'')+(ia.veredito?` | IA ${ia.veredito}${usaIa?' (preço da IA)':''}: ${ia.motivo||''}`:'')).slice(0,900),
-    obs:'POR a gravar: '+(+(site/0.95).toFixed(2))+' (🧠 inteligência na CTRL'+(it.gt?' · teste '+it.gt:'')+(f.bgt?' · BGT '+rf2.format(f.bgt):'')+')'};
+  const row=ctrlIaLinhaAcao(it, user?.email);
   const {data,error}=await sb.from('acoes_preco').insert(row).select('id').single();
   if(error){ alert('Erro ao confirmar '+f.cod+': '+error.message); return false; }
   await ctrlIaDecide(it,'confirmado',data?.id);
