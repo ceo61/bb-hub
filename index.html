@@ -330,7 +330,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261202-021611';
+const BUILD='20261202-022056';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -4715,6 +4715,7 @@ async function renderSugestoes(){
         ['aguardando','⏳ Aguardando',nAguardando,'mexidos/revisados juntando amostra: voltam à fila após 7 dias E +200 views desde a movimentação — cada linha mostra o progresso, o que foi feito e o ↩ pra desfazer revisão'],
         ['tudo','👁 Tudo',null,'lista completa (menos a fila de execução), na ordem por impacto'],
       ].map(([id,lb,n,tip])=>`<button data-ver="${id}" title="${tip}" style="padding:7px 13px;border:none;border-right:1px solid var(--hair);font-size:12.5px;${VER===id?'background:var(--accent-soft);color:var(--accent);font-weight:700':'background:var(--surface);color:var(--ink2)'}">${lb}${n!=null?' ('+nf.format(n)+')':''}</button>`).join('')}</span>
+      <button class="kpi" id="sgTudo" style="padding:7px 14px">☑ selecionar tudo</button>
       <button class="btn" id="sgAprovar">Aprovar selecionados (<span id="sgN">0</span>)</button>
       <button class="btn" id="sgIa" style="background:var(--crit);border-color:var(--crit);font-weight:800" title="roda, sobre os produtos marcados no ✓, a regra do grupo + o parecer da IA — e abre o painel para você confirmar ou alterar cada preço">🧠 RODAR A INTELIGÊNCIA (<span id="sgIaN">0</span>)</button>
       <button class="kpi" id="sgAta" style="padding:7px 14px" title="suas anotações de análise de hoje">🗒 Ata do dia</button>
@@ -4904,7 +4905,9 @@ async function renderSugestoes(){
     if(!st.sgSel.size) return;
     const {data:{user}}=await sb.auth.getUser();
     const dif=(a,b)=>a!=null&&(b==null||Math.abs(a-b)>0.005);
+    const iaCods=new Set();   // 🧠 produtos com parecer: vai a recomendação da inteligência, não a sugestão antiga
     const regs=lista.filter(m=>st.sgSel.has(m.cod)).map(m=>{
+      const iaRow=ctrlIaAprovaRow(m, user?.email); if(iaRow){ iaCods.add(m.cod); return iaRow; }
       const avista=st.sgEdit?.[m.cod]??m._avistaSug;
       const de=st.sgDe?.[m.cod], at=st.sgAtac?.[m.cod]??m._atacSug, ml=st.sgMl?.[m.cod]??m._mlSug;
       const extras=[];
@@ -4918,8 +4921,9 @@ async function renderSugestoes(){
         ml_atual:m.p_marketplace??null, ml_sugerido:dif(ml,m.p_marketplace)?+ml.toFixed(2):null,
         aprovado_por:user?.email||'?', obs:'POR a gravar: '+( +(avista/0.95).toFixed(2) )+(st.sgEdit?.[m.cod]!=null?' (preço definido manualmente)':' (sugestão aceita)')+(extras.length?' · também: '+extras.join(', '):'')};
     });
-    const {error}=await sb.from('acoes_preco').insert(regs);
+    const {data:insIa, error}=await sb.from('acoes_preco').insert(regs).select('id,cod');
     if(error){ alert('Erro ao aprovar: '+error.message); return; }
+    await ctrlIaMarcaLote(insIa, iaCods);   // 🧠 parecer que virou ação = confirmado
     st.sgSel.clear();
     renderSugestoes();
   };
@@ -6345,6 +6349,7 @@ function ctrlZeroBtn(n){   // 📦 botão "ocultar estoque 0" da CTRL (CEO 02/12
     :`DESLIGADO: ${k} produto(s) desta lista estão com estoque 0. Clique para tirá-los da lista — e da inteligência, que assim não gasta crédito com eles.`;
 }
 function ctrlIaN(){
+  ctrlTudoBtn();
   const n=document.getElementById('sgIaN'), b=document.getElementById('sgIa'), sel=st.sgSel?.size||0;
   if(n) n.textContent=sel?String(sel):'lista: '+ctrlIaListaToda().length;
   if(b&&!CTRL_IA.rodando) b.title=sel?`roda a regra do grupo + o parecer da IA nos ${sel} produto(s) marcados no ✓ — o parecer aparece logo abaixo de cada um`
@@ -6807,6 +6812,41 @@ async function ctrlIaConfirma(it){
   const sn=document.getElementById('sgN'); if(sn) sn.textContent=st.sgSel?.size||0; ctrlIaN();
   return true;
 }
+/* --- seleção em lote e aprovação das recomendações (CEO 02/12/26: "teria que selecionar os 48 produtos; coloca um botão de
+   selecionar tudo para quando formos fazer outro grupo") --- */
+function ctrlTudoBtn(){
+  const b=document.getElementById('sgTudo'); if(!b) return;
+  const L=st.extLista||[], sel=st.sgSel||new Set(), todos=L.length>0&&L.every(c=>sel.has(c));
+  b.textContent=todos?`☐ limpar seleção (${sel.size})`:`☑ selecionar tudo (${L.length})`;
+  b.title=todos?'desmarca todos os produtos':'marca todos os produtos da lista na tela (com os filtros de agora, inclusive os que estão abaixo do "mostrar mais")';
+}
+function ctrlTudoClick(){
+  const L=st.extLista||[]; st.sgSel=st.sgSel||new Set();
+  const todos=L.length>0&&L.every(c=>st.sgSel.has(c));
+  if(todos) st.sgSel.clear(); else L.forEach(c=>st.sgSel.add(c));
+  document.querySelectorAll('#sgRows input[type=checkbox][data-cod]').forEach(cb=>cb.checked=st.sgSel.has(cb.dataset.cod));
+  const n=document.getElementById('sgN'); if(n) n.textContent=st.sgSel.size;
+  ctrlIaN();
+}
+function ctrlIaAprovaRow(m, email){   // "Aprovar selecionados": produto com parecer esperando decisão vira a RECOMENDAÇÃO (não a sugestão antiga da CTRL) — salvo preço digitado à mão
+  const it=CTRL_IA.itens[m.cod]; if(!it||it.estado!=='pronto'||it.decisao||!it.pr) return null;
+  if(st.sgEdit?.[m.cod]!=null||st.sgDe?.[m.cod]!=null||st.sgAtac?.[m.cod]!=null||st.sgMl?.[m.cod]!=null) return null;
+  return ctrlIaLinhaAcao(it, email, 'aprovado em lote');
+}
+async function ctrlIaMarcaLote(ins, cods){   // depois do "Aprovar selecionados": parecer que virou ação = confirmado
+  for(const a of (ins||[])){ if(!cods.has(a.cod)) continue; const it=CTRL_IA.itens[a.cod]; if(it&&!it.decisao) await ctrlIaDecide(it,'confirmado',a.id); }
+}
+async function ctrlIaAprovaTodas(lista){   // barra: aprova de uma vez todas as recomendações da lista (vão para a fila de revisão, como o Confirmar)
+  const {data:{user}}=await sb.auth.getUser();
+  const rows=lista.map(it=>ctrlIaLinhaAcao(it, user?.email, 'aprovado em lote'));
+  const {data,error}=await sb.from('acoes_preco').insert(rows).select('id,cod');
+  if(error){ alert('Erro ao aprovar: '+error.message); return 0; }
+  const id={}; (data||[]).forEach(a=>id[a.cod]=a.id);
+  for(const it of lista){ await ctrlIaDecide(it,'confirmado',id[it.cod]); st.sgSel?.delete(it.cod); ctrlIaLinha(it.cod); }
+  document.querySelectorAll('#sgRows input[type=checkbox][data-cod]').forEach(cb=>cb.checked=!!st.sgSel?.has(cb.dataset.cod));
+  const n=document.getElementById('sgN'); if(n) n.textContent=st.sgSel?.size||0;
+  return (data||[]).length;
+}
 function ctrlIaBarra(){   // uma linha acima da tabela, só quando há parecer na lista: contagem + "confirmar os que concordam"
   ctrlIaN();   // o contador do botão vermelho acompanha a lista (filtros mudam → "lista: N" muda)
   const box=document.getElementById('sgIaPainel'); if(!box) return;
@@ -6819,11 +6859,11 @@ function ctrlIaBarra(){   // uma linha acima da tabela, só quando há parecer n
   box.innerHTML=`<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:0 0 8px;padding:6px 12px;border:1px solid var(--crit);border-radius:10px;font-size:12.5px;background:color-mix(in srgb, var(--crit) 3%, var(--surface))">
     <b>🧠</b>${rod?` <span>rodando ${rod}…</span>`:''}
     ${pend.length?`<span><b>${pend.length}</b> produto(s) desta lista com parecer esperando decisão — na linha logo abaixo de cada um</span>`:''}
-    ${conc.length>1&&!rod?`<button class="btn" id="sgIaTodos" style="padding:4px 12px;font-size:12px">✅ confirmar os ${conc.length} em que a IA concorda</button>`:''}
+    ${pend.length>1&&!rod?`<button class="btn" id="sgIaTodos" style="padding:4px 12px;font-size:12px" title="aprova de uma vez a recomendação de cada produto desta lista — vão para a fila de revisão (🔍 Revisar e aplicar), como o Confirmar">✅ aprovar as ${pend.length} recomendações</button>`:''}
     ${velhos.length&&!rod?`<button id="sgIaRefaz" style="border:1px solid var(--crit);color:var(--crit);border-radius:8px;padding:3px 10px;font-size:12px;font-weight:700" title="esses pareceres foram feitos com uma versão antiga da regra (antes da decisão automática de saída da BF)">↻ refazer ${velhos.length} parecer(es) com a regra nova</button>`:''}
     ${dec.length?`<span class="gr">${dec.length} decidido(s) agora${conf?` · ${conf} na fila de revisão`:''}</span>${conf&&(st.admin||st.rev1)?` <a class="btn" href="#aprovacoes" style="padding:4px 12px;font-size:12px;text-decoration:none">🔍 Revisar e aplicar</a>`:''} <button id="sgIaRef" style="border:1px solid var(--hair);border-radius:8px;padding:3px 10px;font-size:12px">↻ atualizar a lista</button>`:''}
   </div>`;
-  const t=document.getElementById('sgIaTodos'); if(t) t.onclick=async()=>{ t.disabled=true; for(const it of conc){ if(await ctrlIaConfirma(it)) ctrlIaLinha(it.cod); } ctrlIaBarra(); };
+  const t=document.getElementById('sgIaTodos'); if(t) t.onclick=async()=>{ if(!confirm(`Aprovar as ${pend.length} recomendações desta lista?\nElas vão para a fila de revisão — depois é só 🔍 Revisar e aplicar.`)) return; t.disabled=true; await ctrlIaAprovaTodas(pend); ctrlIaBarra(); };
   const r=document.getElementById('sgIaRef'); if(r) r.onclick=()=>renderSugestoes();
   const rf=document.getElementById('sgIaRefaz'); if(rf) rf.onclick=()=>{ if(CTRL_IA.out&&confirm(`Refazer ${velhos.length} parecer(es) desta lista com a regra nova (decisão automática de saída da BF)?\nOs pareceres atuais, ainda sem decisão, são substituídos.`)) ctrlIaRodar(CTRL_IA.out, velhos.map(it=>it.cod)); };
 }
@@ -6832,6 +6872,7 @@ function ctrlIaInit(out){
   CTRL_IA.out=out;
   ctrlIaRegras(); ctrlIaN();
   const b=document.getElementById('sgIa'); if(b) b.onclick=()=>ctrlIaRodar(out);
+  const bt=document.getElementById('sgTudo'); if(bt) bt.onclick=ctrlTudoClick;
   ctrlIaBarra();
 }
 /* ---------- 🤖 Estratégias automatizadas (CEO 25/11/26) ---------- */
