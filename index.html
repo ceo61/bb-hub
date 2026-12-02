@@ -330,7 +330,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261202-130346';
+const BUILD='20261202-133608';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -6366,6 +6366,7 @@ const IA_PARAMS=[['teto','teto por degrau','% máximo de subida sobre o preço d
   ['sinal.roas_30','seta vermelha: ROAS MC 30d abaixo de','seta do parecer: vermelha se a MC do site ÷ Ads (30 dias, família) ficou abaixo disto',1],['sinal.lucro_30','seta vermelha: lucro 30d até (R$)','seta do parecer: vermelha se o lucro dos 3 canais em 30 dias ficou até este valor',1],
   ['bf_saida.lift_min','saída BF: vendeu além do grupo (%)','mantém o preço da BF só se, com o desconto, o produto cresceu pelo menos este tanto além do crescimento do grupo na data',100],['bf_saida.qtd_min','saída BF: venda mínima na BF (un)','abaixo disto o volume é pequeno demais para decidir pela BF',1],
   ['bf_saida.folga_min','saída BF: folga mínima (meses)','mantém o preço da BF só com pelo menos esta folga de estoque',1],['bf_saida.folga_curta','saída BF: folga curta (meses)','abaixo desta folga o desconto não volta',1],['bf_saida.mk_rel_min','saída BF: markup mín. vs alvo (%)','markup no preço da BF precisa ser pelo menos este % do alvo (mediana) da CTRL',100],
+  ['bf_saida.mc_dia_min','saída BF: margem/dia mín. vs preço cheio (%)','mantém o preço da BF só se a margem do site POR DIA no preço da BF (já descontado o efeito da data pelo grupo) não ficou abaixo disto contra o preço cheio; 0 = não pode cair; vazio desliga',100],['bf_saida.bgt_abaixo_max','saída BF: máx. abaixo da BGT (%)','alerta de concorrente mais alto: não mantém o preço da BF se ele fica mais que isto abaixo da BGT; vazio desliga',100],['bf_saida.roas_min','saída BF: ROAS MC 30d mínimo','alerta de Ads: não mantém o preço da BF se a MC do site ÷ Ads de 30 dias (família) está abaixo disto; vazio desliga',1],
   ['centena_evitar','evitar até R$ acima da centena','truque de marketing: preço que cai até este tanto acima de uma centena (ex.: 200,90 · 201,90 · 202,90) desce para a centena −0,10 (199,90); −1 desliga',1],['suspeita','BGT suspeita acima de (%)','distância maior que isto = par errado, não decide',100]];
 const iaPget=(P,k)=>k.split('.').reduce((o,x)=>o?.[x],P); const iaPset=(P,k,v)=>{ const ks=k.split('.'); let o=P; for(const x of ks.slice(0,-1)){ o[x]=o[x]||{}; o=o[x]; } o[ks.at(-1)]=v; };
 function ctrlIaRegras(){
@@ -6378,7 +6379,7 @@ function ctrlIaRegras(){
     const P=r?.params||{};
     const lim=P.classes?['A','B','C','D'].filter(c=>P.classes[c]).map(c=>`${c} −${(P.classes[c].abaixo*100).toFixed(0)}% a +${(P.classes[c].acima*100).toFixed(0)}%`).join(' · '):'';
     const txt=!g?'Marque produtos no ✓ e clique no botão vermelho: o parecer aparece numa linha logo abaixo de cada produto. Escolha um grupo para ver as regras.'
-      :r?`Regras da inteligência para <b>${esc(g)}</b>: ${r.pronto?'regra pronta':'em definição'} · ${(r.regras||'').split('\n').filter(Boolean).length} regras${lim?' · limites por curva vs BGT: '+lim:''}`
+      :r?`Regras da inteligência para <b>${esc(g)}</b>: ${r.pronto?'regra pronta':'regra em texto (a IA decide)'} · ${(r.regras||'').split('\n').filter(Boolean).length} regras${lim?' · limites por curva vs BGT: '+lim:''}`
       :`<b>${esc(g)}</b> ainda sem regra: a inteligência roda só com as travas gerais.`;
     box.innerHTML=`<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 8px;font-size:12px;color:var(--muted)">🧠 <span>${txt}</span>
       <button id="sgIaAbre" style="border:1px solid var(--hair);border-radius:7px;padding:2px 10px;font-size:12px">ver regras ▾</button></div>`;
@@ -6402,7 +6403,7 @@ function ctrlIaRegrasCompleto(){
     const linhas=(r.regras||'').split('\n').filter(Boolean); const P=r.params||{};
     const chips=IA_PARAMS.filter(([k])=>iaPget(P,k)!=null).map(([k,lb,tt,mult])=>`<span class="chip" title="${esc(tt)}">${esc(lb)}: <b>${mult===100?(iaPget(P,k)*100).toFixed(0)+'%':iaPget(P,k)}</b></span>`).join(' ');
     box.innerHTML=`<div class="tablecard" style="padding:8px 14px;margin:0 0 10px;font-size:12.5px;${r.pronto?'border-color:var(--accent)':'border-color:var(--warn)'}">${cab}
-      <div style="margin-top:6px"><b>${esc(g)} — ${esc(r.titulo||'')}</b> ${r.pronto?'<span class="chip" style="color:var(--good);border-color:var(--good);font-weight:700">regra pronta — o motor calcula a proposta</span>':'<span class="chip" style="color:var(--warn);border-color:var(--warn);font-weight:700">em definição — roda só a IA (o texto vale como orientação)</span>'} <span class="gr">atualizada ${new Date(r.atualizado_em).toLocaleDateString('pt-BR')} · ${esc((r.atualizado_por||'').split('@')[0])}</span>${btnEd}</div>
+      <div style="margin-top:6px"><b>${esc(g)} — ${esc(r.titulo||'')}</b> ${r.pronto?'<span class="chip" style="color:var(--good);border-color:var(--good);font-weight:700">regra pronta — o motor calcula a proposta</span>':'<span class="chip" style="color:var(--warn);border-color:var(--warn);font-weight:700">regra em texto — sem motor de preço: a IA decide com estas regras (a saída da BF é automática)</span>'} <span class="gr">atualizada ${new Date(r.atualizado_em).toLocaleDateString('pt-BR')} · ${esc((r.atualizado_por||'').split('@')[0])}</span>${btnEd}</div>
       <ol style="margin:4px 0 0 18px;padding:0;line-height:1.45">${linhas.map(l=>`<li>${esc(l)}</li>`).join('')}</ol>
       ${chips?`<div style="margin-top:6px;display:flex;gap:4px;flex-wrap:wrap" title="números que o motor usa — a IA lê o texto acima">${chips}</div>`:''}
       ${P.classes?`<div class="gr" style="margin-top:6px">Limites por curva ABC vs BGT: ${['A','B','C','D'].filter(c=>P.classes[c]).map(c=>`<span class="abcchip abc-${c}" style="margin-left:0">${c}</span> <b>−${(P.classes[c].abaixo*100).toFixed(0)}% … +${(P.classes[c].acima*100).toFixed(0)}%</b>`).join(' &nbsp; ')} <span title="o motor corta a proposta nesses limites; acima do teto da classe ele propõe BAIXAR, e isso só vai com o seu OK">ⓘ</span></div>`:''}
@@ -6419,7 +6420,7 @@ function ctrlIaEditaRegras(g){
     <div style="display:grid;grid-template-columns:1fr 360px;gap:12px;margin-top:8px">
       <div><input id="iaTit" value="${esc(r.titulo||'')}" placeholder="título (ex.: Telas — plano de saída da BF v2)" style="width:100%;padding:6px 8px;margin-bottom:6px">
         <textarea id="iaTxt" style="width:100%;min-height:230px;padding:8px;font-size:12.5px;line-height:1.4" placeholder="uma regra por linha">${esc(r.regras||'')}</textarea>
-        <label style="display:block;margin-top:6px;cursor:pointer"><input type="checkbox" id="iaPronto" ${r.pronto?'checked':''}> <b>regra pronta</b> — o motor calcula a proposta com os números ao lado (desmarcada: só a IA roda, com o texto como orientação)</label></div>
+        <label style="display:block;margin-top:6px;cursor:pointer"><input type="checkbox" id="iaPronto" ${r.pronto?'checked':''}> <b>regra pronta</b> — o motor calcula a proposta com os números ao lado (desmarcada: sem motor de preço — a IA decide com o texto; a saída da BF continua automática)</label></div>
       <div style="display:grid;grid-template-columns:1fr 90px;gap:4px 8px;align-content:start">${IA_PARAMS.map(([k,lb,tt,mult])=>`<label title="${esc(tt)}" style="font-size:12px;align-self:center">${esc(lb)}</label><input type="number" step="${mult===100?'0.5':'1'}" data-iap="${k}" data-mult="${mult}" value="${iaPget(P,k)!=null?(mult===100?+(iaPget(P,k)*100).toFixed(2):iaPget(P,k)):''}" style="padding:4px 6px;text-align:right">`).join('')}</div>
     </div>
     <div style="display:flex;gap:10px;align-items:center;margin-top:10px"><button class="btn" id="iaSalva" style="padding:7px 20px;font-weight:800">salvar regras</button><button id="iaCanc" style="border:1px solid var(--hair);border-radius:8px;padding:6px 14px">cancelar</button><span class="gr" id="iaMsg"></span></div></div>`;
@@ -6458,15 +6459,23 @@ function iaSaidaBf(P, f, base){
   if(/teste/.test(base.regra||'')) return {...base, motivo:base.motivo+`${tag} produto em grupo de teste — vale o teste`};
   if(cob!=null&&cob<folgaCurta) return {...base, motivo:base.motivo+`${tag} folga de ${m1(cob)} mês, estoque curto — o desconto não volta`};
   const vendeu=exc!=null&&exc>=liftMin&&(bf.qtd??0)>=qtdMin, sobra=cob!=null&&cob>=folgaMin, margem=mcBf!=null&&mcBf>=P.piso_mc, mkOk=!(alvo&&mkBf)||mkBf>=alvo*mkRel;
-  if(vendeu&&sobra&&margem&&mkOk){
+  const mcU=p=>0.85*p-1.3*(f.custo||0)-15, pre=f.hist?.pre;
+  const mcDia=(Q.mc_dia_min!=null&&pre&&pre.un_dia>0&&pre.preco>0&&bf.g_lift!=null&&bf.g_lift>-1&&mcU(pre.preco)>0)?(bf.un_dia*mcU(bf.preco))/(pre.un_dia*(1+bf.g_lift)*mcU(pre.preco))-1:null;   // margem do site/dia no preço da BF × o que o preço cheio daria na mesma data
+  const mcDiaOk=Q.mc_dia_min==null||mcDia==null||mcDia>=Q.mc_dia_min;
+  const bgtOk=Q.bgt_abaixo_max==null||!(f.bgt>0)||bf.preco>=f.bgt*(1-Q.bgt_abaixo_max)-0.005;   // concorrente bem mais alto = margem na mesa
+  const roasOk=Q.roas_min==null||f.roas30==null||f.roas30>=Q.roas_min;
+  if(vendeu&&sobra&&margem&&mkOk&&mcDiaOk&&bgtOk&&roasOk){
     if(base.alvo<bf.preco-0.005) return {...base, motivo:base.motivo+`${tag} a regra já desce abaixo do preço da BF`};
-    return {alvo:+(+bf.preco).toFixed(2), regra:'manter preço da BF', motivo:`saída da BF: com o desconto vendeu ${pct(bf.lift)} (${Math.round(bf.qtd)} un no site) contra ${pct(bf.g_lift)} do grupo — ${pct(exc)} além do efeito da data; folga de ${m1(cob)} meses (${f.estoque} un) e MC ${pc(mcBf)}${mkBf?` / markup ${k2(mkBf)}`:''}${alvo?` (alvo da CTRL ${k2(alvo)})`:''} no preço da BF → fica ${n(bf.preco)} como novo padrão`};
+    return {alvo:+(+bf.preco).toFixed(2), regra:'manter preço da BF', motivo:`saída da BF: com o desconto vendeu ${pct(bf.lift)} (${Math.round(bf.qtd)} un no site) contra ${pct(bf.g_lift)} do grupo — ${pct(exc)} além do efeito da data${mcDia!=null?`, margem do site por dia ${pct(mcDia)} contra o preço cheio`:''}; folga de ${m1(cob)} meses (${f.estoque} un) e MC ${pc(mcBf)}${mkBf?` / markup ${k2(mkBf)}`:''}${alvo?` (alvo da CTRL ${k2(alvo)})`:''} no preço da BF → fica ${n(bf.preco)} como novo padrão`};
   }
   const pq=[];
   if(!vendeu) pq.push(exc==null?'sem base de venda para comparar':(bf.qtd??0)<qtdMin?`volume pequeno na BF (${Math.round(bf.qtd??0)} un)`:`o desconto não puxou venda além da data (${pct(bf.lift)} vs grupo ${pct(bf.g_lift)})`);
   if(!sobra) pq.push(`folga de ${m1(cob)} mês (mantém o desconto só com ${folgaMin}+)`);
   if(!margem) pq.push(`MC ${pc(mcBf)} no preço da BF (piso ${pc(P.piso_mc)})`);
   if(!mkOk) pq.push(`markup ${k2(mkBf)} na BF, abaixo de ${(mkRel*100).toFixed(0)}% do alvo ${k2(alvo)}`);
+  if(!mcDiaOk) pq.push(`margem do site por dia ${pct(mcDia)} no preço da BF contra o preço cheio (o volume não pagou o desconto)`);
+  if(!bgtOk) pq.push(`concorrente bem mais alto: o preço da BF fica ${pct(bf.preco/f.bgt-1)} da BGT ${n(f.bgt)} (limite -${(Q.bgt_abaixo_max*100).toFixed(0)}%)`);
+  if(!roasOk) pq.push(`ROAS MC 30d ${String(f.roas30).replace('.',',')} (mínimo ${String(Q.roas_min).replace('.',',')})`);
   return {...base, motivo:base.motivo+`${tag} não mantém o desconto — ${pq.join('; ')}`};
 }
 function ctrlIaTravaIa(f, site, atac){   // o preço da IA só vira recomendação se passar nestas travas
@@ -6547,7 +6556,7 @@ function ctrlIaFatos(m){
     bgt:cc.cc_avista?+cc.cc_avista:null, bgt_data:cc.data||null, bgt_fora_desde:(!cc.cc_avista&&CTRL_IA.ult[m.cod]?.data)||null, bgt_ultimo:(!cc.cc_avista&&CTRL_IA.ult[m.cod]?.cc_avista)?+CTRL_IA.ult[m.cod].cc_avista:null, bgt_b2b:cc.cc_b2b?+cc.cc_b2b:null, bgt30:b30.cc_avista?+b30.cc_avista:null, bgt30_b2b:b30.cc_b2b?+b30.cc_b2b:null, bgt30_data:CTRL_IA.bgt30data,
     estoque:saldo, transito:+m._transito||0, giro, cob: giro>0?saldo/giro:(saldo>0?99:0), views28:+m._views||0, conv:m._conv!=null?+m._conv:null,
     lucro_s1:m._lucroS1, lucro_30:m._lucro30, mc_idx_s1: r?idx(r.sem1,7):null, mc_idx_30: r?idx(r.mc30,30):null,
-    ads_s1:aj?+aj.ads_sem1||0:null, ads30:aj?+aj.ads30||0:null, geracao:m.geracao, classe:m._classe, mk_site:m.mk_site, alvo_mk:m._alvo, hist:CTRL_IA.hist?.[m.cod]||null};
+    ads_s1:aj?+aj.ads_sem1||0:null, ads30:aj?+aj.ads30||0:null, geracao:m.geracao, classe:m._classe, mk_site:m.mk_site, alvo_mk:m._alvo, roas30:(()=>{ let mc=0,a=0; [m.cod,...(st.famPai?.[m.cod]||[])].forEach(c=>{ const x=st.mcAll?.[c+'|002'], aj=st.adsJan?.[c]; if(x) mc+=+x.mc30||0; if(aj) a+=+aj.ads30||0; }); return a>0?+(mc/a).toFixed(2):null; })(), hist:CTRL_IA.hist?.[m.cod]||null};
 }
 function ctrlIaPergunta(f, reg, pr){
   const R=CTRL_IA.regras[f.grupo];
@@ -6656,7 +6665,8 @@ function ctrlIaProposta(f, gt, sitOk){
   const R=CTRL_IA.regras[f.grupo], P=ctrlIaParams(f.grupo);
   let reg, at;
   if(R&&R.pronto){ reg=iaAlvoSite(P, f.cod, f.padrao, f.bgt, f.bgt30, f.estoque, f.cob, f.custo, gt, sitOk, f.classe, f); at=iaAlvoAtac(P, f.cod, f.atac, f.bgt_b2b, f.bgt30_b2b, f.estoque, reg.alvo); }
-  else { reg=iaSaidaBf(P, f, {alvo:+f.padrao||+f.p_site, regra:'sem regra do grupo', motivo:'grupo sem regra pronta: parte do preço cheio; a IA sugere dentro das travas gerais'}); at={alvo:f.atac, motivo:'mantém (sem regra do grupo)'}; }
+  else { reg=iaSaidaBf(P, f, R?{alvo:+f.padrao||+f.p_site, regra:'análise da IA', motivo:'regra do grupo em texto (sem motor de preço): parte do preço de hoje e a IA decide com as regras do grupo, dentro das travas'}:{alvo:+f.padrao||+f.p_site, regra:'sem regra do grupo', motivo:'grupo sem regra pronta: parte do preço cheio; a IA sugere dentro das travas gerais'});
+    at={alvo:f.atac, motivo:R?'mantém (a IA decide o atacado com as regras do grupo)':'mantém (sem regra do grupo)'}; }
   return {reg, at, pr:{site:+(+reg.alvo).toFixed(2), atac:at.alvo!=null?+(+at.alvo).toFixed(2):null, motivo:reg.motivo, motivo_atac:at.motivo, fatos:f, versao:IA_VERSAO}};
 }
 async function ctrlIaRodar(out, lista){
