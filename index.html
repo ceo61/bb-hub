@@ -330,7 +330,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261203-112220';
+const BUILD='20261203-135806';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -4923,9 +4923,16 @@ async function renderSugestoes(){
         aprovado_por:user?.email||'?', obs:'POR a gravar: '+( +(avista/0.95).toFixed(2) )+(st.sgEdit?.[m.cod]!=null?' (preço definido manualmente)':' (sugestão aceita)')+(extras.length?' · também: '+extras.join(', '):'')};
     });
     ctrlIaLoteFamilia(regs, iaCods, user?.email);   // 👨‍👦 filho marcado = o pai; o pai leva os filhos junto (CEO 02/12/26)
-    const {data:insIa, error}=await sb.from('acoes_preco').insert(regs).select('id,cod');
-    if(error){ alert('Erro ao aprovar: '+error.message); return; }
-    await ctrlIaMarcaLote(insIa, iaCods);   // 🧠 parecer que virou ação = confirmado
+    // preço igual ao de hoje (ex.: parecer "manter") não entra na fila (CEO 03/12/26): a decisão é
+    // registrada, mas nenhuma ação 149,90 → 149,90 vai para a revisão/ERP
+    const vivas=regs.filter(r=>Math.abs((r.preco_sugerido??r.preco_atual)-(r.preco_atual??0))>0.005||r.de_sugerido!=null||r.atac_sugerido!=null||r.ml_sugerido!=null);
+    let insIa=[];
+    if(vivas.length){
+      const {data, error}=await sb.from('acoes_preco').insert(vivas).select('id,cod');
+      if(error){ alert('Erro ao aprovar: '+error.message); return; }
+      insIa=data||[];
+    }
+    await ctrlIaMarcaLote(insIa, iaCods);   // 🧠 parecer que virou ação = confirmado (sem mudança: confirmado sem ação)
     st.sgSel.clear();
     renderSugestoes();
   };
@@ -6984,12 +6991,12 @@ function ctrlIaSubTr(it){
         
         <br><span>${esc(ia.motivo||'')}</span>${ia.risco?`<br><span class="gr"><b>Vigiar:</b> ${esc(ia.risco)}</span>`:''}</div>`;
     const DEC={confirmado:'✅ confirmado', alterado:'✏️ alterado no extrato', descartado:'✖ descartado'};
-    const colBtn=it.decisao?`<div><span class="chip" style="font-weight:700">${DEC[it.decisao]||esc(it.decisao)}${it.acaoId?' · ação #'+it.acaoId:''}</span>${it.decisao==='confirmado'?'<br><span class="gr">foi para a fila de revisão</span>':''}</div>`
+    const colBtn=it.decisao?`<div><span class="chip" style="font-weight:700">${DEC[it.decisao]||esc(it.decisao)}${it.acaoId?' · ação #'+it.acaoId:''}</span>${it.decisao==='confirmado'?(it.acaoId?'<br><span class="gr">foi para a fila de revisão</span>':'<br><span class="gr">manter — nada enviado</span>'):''}</div>`
       :it.estado==='pronto'?`<div style="display:flex;flex-direction:column;gap:6px">
         <button class="btn" data-iaok="1" style="padding:6px 12px;font-size:12.5px" title="vira ação de preço (site${mudaA?' + atacado':''}) na fila de revisão — igual ao Aprovar selecionados">✅ Confirmar</button>
         <button data-iaalt="1" style="padding:6px 10px;font-size:12.5px;border:1px solid var(--accent);color:var(--accent);border-radius:9px;font-weight:700" title="abre o extrato 📊 com o preço proposto nas caixas — você ajusta e envia de lá">✏️ Alterar</button>
         <button data-iano="1" style="padding:6px 10px;font-size:12.5px;border:1px solid var(--hair);border-radius:9px;color:var(--muted)">✖ Descartar</button>
-        <div class="gr" style="font-size:11.5px;line-height:1.35">${(mudaS||mudaA)?`<b style="color:var(--ink)">Confirmar muda:</b>${mudaS?`<br>site ${site>f.p_site?'▲':'▼'} ${n(site)}`:''}${mudaA?`<br>atacado ${atac>f.atac?'▲':'▼'} ${n(atac)}`:''}`:'<b style="color:var(--ink)">Confirmar não muda preço</b> — confirma os de hoje'}${(k=>k?`<br>+ ${k} filho(s) 👨‍👦 junto`:'')(ctrlIaFilhosVao(it).length)}<br>entra na loja pelo 🔍 Revisar e aplicar</div></div>`:'<div></div>';
+        <div class="gr" style="font-size:11.5px;line-height:1.35">${(mudaS||mudaA)?`<b style="color:var(--ink)">Confirmar muda:</b>${mudaS?`<br>site ${site>f.p_site?'▲':'▼'} ${n(site)}`:''}${mudaA?`<br>atacado ${atac>f.atac?'▲':'▼'} ${n(atac)}`:''}`:'<b style="color:var(--ink)">Confirmar não muda preço</b> — só registra a decisão, nada vai pro ERP'}${(k=>k?`<br>+ ${k} filho(s) 👨‍👦 junto`:'')(ctrlIaFilhosVao(it).length)}${(mudaS||mudaA||ctrlIaFilhosVao(it).some(x=>ctrlIaMuda(x.it)))?'<br>entra na loja pelo 🔍 Revisar e aplicar':''}</div></div>`:'<div></div>';
     corpo=`<div style="display:grid;grid-template-columns:100px minmax(300px,1.25fr) minmax(300px,1.3fr) 130px;gap:6px 16px">${ctrlIaSeta(it)}${colRegra}${colIa}${colBtn}</div>`;
   }
   tr.innerHTML=`<td style="border-left:3px solid var(--crit);padding:0"></td><td colspan="${Math.max(1,nc-1)}" style="padding:6px 8px 10px;text-align:left;white-space:normal;background:color-mix(in srgb, var(--crit) 3%, var(--surface))"><div style="position:sticky;left:50px;width:${larg}px;font-size:12.5px;line-height:1.45;${it.decisao?'opacity:.6':''}">${corpo}</div></td>`;
@@ -7011,11 +7018,16 @@ async function ctrlIaConfirma(it){   // 👨‍👦 (CEO 02/12/26) o Confirmar d
   const f=it.f;
   const {data:{user}}=await sb.auth.getUser();
   const fam=ctrlIaFilhosVao(it);
-  const rows=[ctrlIaLinhaAcao(it, user?.email), ...fam.filter(x=>ctrlIaMuda(x.it)).map(x=>ctrlIaLinhaAcao(x.it, user?.email, 'segue o pai '+f.cod))];
-  const {data,error}=await sb.from('acoes_preco').insert(rows).select('id,cod');
-  if(error){ alert('Erro ao confirmar '+f.cod+': '+error.message); return false; }
-  const id={}; (data||[]).forEach(a=>id[a.cod]=a.id);
-  await ctrlIaDecide(it,'confirmado',id[f.cod]);
+  // recomendação "manter" (preço igual ao de hoje) NÃO vira ação (CEO 03/12/26): confirmar só registra a
+  // decisão — nada entra na fila de revisão nem vai pro ERP (antes gravava ex.: site 149,90 → 149,90)
+  const rows=[...(ctrlIaMuda(it)?[ctrlIaLinhaAcao(it, user?.email)]:[]), ...fam.filter(x=>ctrlIaMuda(x.it)).map(x=>ctrlIaLinhaAcao(x.it, user?.email, 'segue o pai '+f.cod))];
+  const id={};
+  if(rows.length){
+    const {data,error}=await sb.from('acoes_preco').insert(rows).select('id,cod');
+    if(error){ alert('Erro ao confirmar '+f.cod+': '+error.message); return false; }
+    (data||[]).forEach(a=>id[a.cod]=a.id);
+  }
+  await ctrlIaDecide(it,'confirmado',id[f.cod]||null);
   for(const x of fam) await ctrlIaFilhoDecide(x.it,'confirmado',id[x.cod]||null);
   for(const c of [f.cod, ...fam.map(x=>x.cod)]){ st.sgSel?.delete(c); const cb=document.querySelector(`#sgRows input[type=checkbox][data-cod="${CSS.escape(c)}"]`); if(cb) cb.checked=false; }
   const sn=document.getElementById('sgN'); if(sn) sn.textContent=st.sgSel?.size||0; ctrlIaN();
@@ -7059,21 +7071,25 @@ async function ctrlIaMarcaLote(ins, cods){   // depois do "Aprovar selecionados"
   const id={}; (ins||[]).forEach(a=>{ if(cods.has(a.cod)) id[a.cod]=a.id; });
   const lf=CTRL_IA.loteFam||{}; CTRL_IA.loteFam={};
   for(const c of cods){ if(lf[c]){ if(!lf[c].decisao) await ctrlIaFilhoDecide(lf[c],'confirmado',id[c]||null); continue; }
-    const it=CTRL_IA.itens[c]; if(it&&!it.decisao&&id[c]) await ctrlIaDecide(it,'confirmado',id[c]); }
+    const it=CTRL_IA.itens[c]; if(it&&!it.decisao) await ctrlIaDecide(it,'confirmado',id[c]||null); }   // "manter": confirmado sem ação (CEO 03/12/26)
 }
 async function ctrlIaAprovaTodas(lista){   // barra: aprova de uma vez todas as recomendações da lista (vão para a fila de revisão, como o Confirmar) — cada pai leva os filhos
   const {data:{user}}=await sb.auth.getUser();
   const fam=lista.flatMap(it=>ctrlIaFilhosVao(it));
-  const rows=[...lista.map(it=>ctrlIaLinhaAcao(it, user?.email, 'aprovado em lote')), ...fam.filter(x=>ctrlIaMuda(x.it)).map(x=>ctrlIaLinhaAcao(x.it, user?.email, 'aprovado em lote · segue o pai '+(x.it.pr?.pai||'')))];
-  const {data,error}=await sb.from('acoes_preco').insert(rows).select('id,cod');
-  if(error){ alert('Erro ao aprovar: '+error.message); return 0; }
-  const id={}; (data||[]).forEach(a=>id[a.cod]=a.id);
-  for(const it of lista){ await ctrlIaDecide(it,'confirmado',id[it.cod]); st.sgSel?.delete(it.cod); }
+  // "manter" (preço igual) não vira ação (CEO 03/12/26) — confirma a decisão sem mandar nada pra fila
+  const rows=[...lista.filter(it=>ctrlIaMuda(it)).map(it=>ctrlIaLinhaAcao(it, user?.email, 'aprovado em lote')), ...fam.filter(x=>ctrlIaMuda(x.it)).map(x=>ctrlIaLinhaAcao(x.it, user?.email, 'aprovado em lote · segue o pai '+(x.it.pr?.pai||'')))];
+  const id={};
+  if(rows.length){
+    const {data,error}=await sb.from('acoes_preco').insert(rows).select('id,cod');
+    if(error){ alert('Erro ao aprovar: '+error.message); return 0; }
+    (data||[]).forEach(a=>id[a.cod]=a.id);
+  }
+  for(const it of lista){ await ctrlIaDecide(it,'confirmado',id[it.cod]||null); st.sgSel?.delete(it.cod); }
   for(const x of fam){ await ctrlIaFilhoDecide(x.it,'confirmado',id[x.cod]||null); st.sgSel?.delete(x.cod); }
   for(const it of lista) ctrlIaLinha(it.cod);
   document.querySelectorAll('#sgRows input[type=checkbox][data-cod]').forEach(cb=>cb.checked=!!st.sgSel?.has(cb.dataset.cod));
   const n=document.getElementById('sgN'); if(n) n.textContent=st.sgSel?.size||0;
-  return (data||[]).length;
+  return rows.length;
 }
 function ctrlIaBarra(){   // uma linha acima da tabela, só quando há parecer na lista: contagem + "confirmar os que concordam"
   ctrlIaN();   // o contador do botão vermelho acompanha a lista (filtros mudam → "lista: N" muda)
