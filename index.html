@@ -330,7 +330,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261203-100144';
+const BUILD='20261203-112220';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -6344,6 +6344,10 @@ function ctrlIaFunil(ocultosMov, out){
       const vivo=CTRL_IA.itens[m.cod]; if(!vivo||(vivo.estado==='pronto'&&vivo.runId!==r.id)) CTRL_IA.itens[m.cod]=ctrlIaItemDeRun(r, m);
       continue; }
     if(!ocultosMov[m.cod]) continue;
+    // ✓ de HOJE cala o gatilho (CEO 03/12/26): o analista acabou de avaliar com os dados do dia —
+    // marcar revisado e o produto voltar na hora pelo mesmo alerta era um loop. Só volta por
+    // gatilho a partir do dia seguinte (quando a BGT de amanhã é comparada com a de hoje).
+    if(new Date(ocultosMov[m.cod].mov_em).toDateString()===new Date().toDateString()) continue;
     const g=ctrlIaGatilho(m, r); if(g){ delete ocultosMov[m.cod]; CTRL_IA.gatilho[m.cod]=g; }
   }
   if(velhas.length) sb.from('ctrl_ia_runs').update({decisao:'alterado', decidido_em:new Date().toISOString()}).in('id',velhas.map(r=>r.id)).then(()=>{},()=>{});
