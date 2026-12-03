@@ -330,7 +330,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261202-182634';
+const BUILD='20261203-100144';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -6260,7 +6260,9 @@ clique: abrir na CTRL (extrato semanal)</title></circle>`; }
    ✅ Confirmar (vira ação de preço — mesmo fluxo do "Aprovar selecionados") · ✏️ Alterar (abre o extrato com o preço
    proposto nas caixas) · ✖ Descartar. Nada muda na loja sem passar pela fila de revisão da CTRL.
    Tabelas: ctrl_ia_regras (grupo → regras/params), ctrl_ia_teste (cod → grupo de teste A/B), ctrl_ia_runs (rodadas). */
-const CTRL_IA = {regras:{}, teste:{}, runs:{}, bgt30:{}, bgt30data:null, ult:{}, gatilho:{}, itens:{}, hist:{}, ok:false, painel:[], rodando:false};
+const CTRL_IA = {regras:{}, teste:{}, runs:{}, bgt30:{}, bgt30data:null, bgtRef:{}, ult:{}, gatilho:{}, itens:{}, hist:{}, ok:false, painel:[], rodando:false};
+// dia útil anterior: volta 1 dia e pula sábado/domingo (segunda → sexta) — régua do gatilho 🔔 (CEO 03/12/26)
+const prevBizDay=s=>{ const d=new Date(s+'T12:00:00'); do{ d.setDate(d.getDate()-1); }while(d.getDay()===0||d.getDay()===6); return d.toISOString().slice(0,10); };
 async function ctrlIaCarrega(){
   if(st.sgSemZero===undefined){ try{ st.sgSemZero=localStorage.getItem('ctrlSemZero')==='1'; }catch(e){ st.sgSemZero=false; } }   // 📦 lembra a escolha do filtro de estoque 0
   try{
@@ -6276,6 +6278,19 @@ async function ctrlIaCarrega(){
         if(rows.length){ CTRL_IA.bgt30data=d; rows.forEach(r=>CTRL_IA.bgt30[r.cod]=r); }
       }
     }
+    // 🔔 BGT dia-a-dia p/ o gatilho (CEO 03/12/26): a mudança de BGT compara o dia ATUAL com o
+    // DIA ÚTIL ANTERIOR — segunda compara com sexta; sáb/dom ignorados (não mexemos preço no fim
+    // de semana). Carrega as 1–2 datas de referência possíveis (leitura atual de hoje ou de ontem).
+    CTRL_IA.bgtRef={};
+    {
+      const dstr=d=>d.toISOString().slice(0,10);
+      const hj=new Date(); hj.setHours(12,0,0,0);
+      const ont=new Date(hj); ont.setDate(ont.getDate()-1);
+      for(const d of new Set([prevBizDay(dstr(hj)), prevBizDay(dstr(ont))])){
+        const rows=await tudo('fato_concorrencia',{select:'cod,cc_avista',eq:[['data',d]]});
+        if(rows.length){ const mp={}; rows.forEach(r=>mp[r.cod]=+r.cc_avista||null); CTRL_IA.bgtRef[d]=mp; }
+      }
+    }
     // BGT 'fora do ar': concorrencia_atual só traz quem foi rastreado ontem/hoje (CEO 01/12/26 — sem rastreio = concorrente
     // sem o produto). concorrencia_ultima guarda o último preço de todos os tempos, só para informar desde quando sumiu.
     CTRL_IA.ult={}; (await tudo('concorrencia_ultima',{select:'cod,data,cc_avista,cc_b2b',eq:[]}).catch(()=>[])).forEach(r=>{ if(!st.ccMap?.[r.cod]) CTRL_IA.ult[r.cod]=r; });
@@ -6288,23 +6303,28 @@ function ctrlIaBadge(cod){
   if(t) h+=` <span class="chip" style="border-color:var(--accent);color:var(--accent);font-weight:700;padding:1px 6px" title="grupo de TESTE da regra (acima da BGT): ${pA!=null?'+'+(pA*100).toFixed(0)+'%':'—'} sobre a BGT · definido ${new Date(t.definido_em).toLocaleDateString('pt-BR')}">teste ${esc(t.grupo_teste)}</span>`;
   if(r){ const ia=r.ia||{}, dc={pendente:'var(--warn)',confirmado:'var(--good)',alterado:'var(--accent)',descartado:'var(--muted)'}[r.decisao]||'var(--muted)';
     h+=` <span class="chip" style="padding:1px 6px;color:${dc};border-color:${dc}" title="última rodada da inteligência: ${new Date(r.criado_em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})} · regra ${esc(r.regra||'')} · IA ${esc(ia.veredito||'—')} · ${esc(r.decisao)}">🧠 ${new Date(r.criado_em).toLocaleDateString('pt-BR').slice(0,5)} · ${esc(r.decisao)}</span>`; }
-  if(CTRL_IA.gatilho[cod]) h+=` <span class="chip" style="padding:1px 6px;color:var(--crit);border-color:var(--crit);font-weight:700" title="voltou à fila antes dos 7 dias: o gatilho compara a última rodada da inteligência${CTRL_IA.runs[cod]?' ('+new Date(CTRL_IA.runs[cod].criado_em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+')':''} com os dados de hoje">🔔 rever: ${esc(CTRL_IA.gatilho[cod])}</span>`;
+  if(CTRL_IA.gatilho[cod]) h+=` <span class="chip" style="padding:1px 6px;color:var(--crit);border-color:var(--crit);font-weight:700" title="voltou à fila antes dos 7 dias — gatilhos: BGT compara HOJE com o dia útil anterior (segunda ↔ sexta; sáb/dom fora); folga e MC comparam com a última rodada da inteligência${CTRL_IA.runs[cod]?' ('+new Date(CTRL_IA.runs[cod].criado_em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+')':''}">🔔 rever: ${esc(CTRL_IA.gatilho[cod])}</span>`;
   return `<span data-iab="${esc(cod)}">${h}</span>`;
 }
 function ctrlIaBadgeAtualiza(cod){ const el=document.querySelector(`[data-iab="${CSS.escape(cod)}"]`); if(el) el.outerHTML=ctrlIaBadge(cod); }   // chip da linha acompanha rodada/decisão sem recarregar (CEO 02/12/26)
 /* --- funil (CEO 02/12/26): produto rodado pela inteligência sai do 🎯 como um revisado (view revisao_pendente: 7 dias E +200 views)
-   e volta ANTES se um gatilho disparar desde a rodada: BGT mudou ≥ 2% (ou saiu/voltou), folga cruzou 0,5 mês, MC s1/30d caiu de ≥100% para <100%.
+   e volta ANTES se um gatilho disparar: BGT mudou ≥ 2% (ou saiu/voltou) HOJE vs o dia útil anterior (segunda ↔ sexta — CEO 03/12/26);
+   folga cruzou 0,5 mês ou MC s1/30d caiu de ≥100% para <100% desde a rodada.
    Rodada ainda 'pendente' (sem decisão) fica fora do 🎯 e aparece no painel 🧠 para decidir. --- */
 function ctrlIaGatilho(m, r){
   const f0=r?.proposta?.fatos; if(!f0) return null; const f=ctrlIaFatos(m); const out=[];
   const pct=v=>(v>0?'+':'')+(v*100).toFixed(0)+'%', d2=v=>Math.min(v,99).toFixed(2).replace('.',','), dm=d=>d?new Date(d+'T12:00:00').toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'}):'—';
-  // BGT da rodada só conta se estava NO AR na hora (lida até 2 dias antes). Rodadas de antes de 01/12 22h gravavam o último preço
-  // de todos os tempos — sem esta trava, produto que já estava fora do ar há semanas disparava "saiu do ar" (CEO 02/12/26).
-  const lim=new Date(new Date(r.criado_em).getTime()-2*864e5).toISOString().slice(0,10);
-  const bgt0=f0.bgt&&f0.bgt_data&&f0.bgt_data>=lim?f0.bgt:null;
-  if(bgt0&&f.bgt){ const v=f.bgt/bgt0-1; if(Math.abs(v)>=0.02) out.push(`BGT ${rf2.format(bgt0)}→${rf2.format(f.bgt)} (${pct(v)})`); }
-  else if(bgt0&&!f.bgt) out.push(`BGT saiu do ar (estava ${rf2.format(bgt0)} na rodada; última leitura ${dm(f.bgt_fora_desde)})`);
-  else if(!bgt0&&f.bgt) out.push('BGT voltou: '+rf2.format(f.bgt));
+  // BGT (CEO 03/12/26): compara o dia da leitura ATUAL com o DIA ÚTIL ANTERIOR — segunda ↔ sexta,
+  // sáb/dom fora (não mexemos preço no fim de semana). NUNCA com a data da rodada: queda de
+  // anteontem que seguiu igual ontem/hoje não pode disparar de novo. Dia de referência sem
+  // coleta = sem comparação (não inventa referência mais antiga).
+  const baseD=f.bgt_data||new Date().toISOString().slice(0,10);
+  const refD=prevBizDay(baseD), refMp=CTRL_IA.bgtRef[refD];
+  if(refMp){ const b0=refMp[m.cod]||null;
+    if(b0&&f.bgt){ const v=f.bgt/b0-1; if(Math.abs(v)>=0.02) out.push(`BGT ${rf2.format(b0)}→${rf2.format(f.bgt)} (${pct(v)} vs ${dm(refD)})`); }
+    else if(b0&&!f.bgt) out.push(`BGT saiu do ar (${dm(refD)} estava ${rf2.format(b0)})`);
+    else if(!b0&&f.bgt) out.push(`BGT voltou: ${rf2.format(f.bgt)} (sem leitura em ${dm(refD)})`);
+  }
   if(f0.cob!=null&&f.cob!=null&&((f0.cob<0.5)!==(f.cob<0.5))) out.push(`folga ${d2(f0.cob)}→${d2(f.cob)} mês (${f0.estoque??'—'}→${f.estoque} un)`);
   for(const [k,lb] of [['mc_idx_s1','MC s1'],['mc_idx_30','MC 30d']]){ const a=f0[k], b=f[k]; if(a!=null&&b!=null&&a>=100&&b<100) out.push(`${lb} ${a.toFixed(0)}%→${b.toFixed(0)}%`); }
   return out.length?out.join(' · '):null;
