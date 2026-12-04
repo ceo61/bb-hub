@@ -330,7 +330,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261204-091955';
+const BUILD='20261204-144207';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -4923,7 +4923,8 @@ async function renderSugestoes(){
         ml_atual:m.p_marketplace??null, ml_sugerido:dif(ml,m.p_marketplace)?+ml.toFixed(2):null,
         aprovado_por:user?.email||'?', obs:'POR a gravar: '+( +(avista/0.95).toFixed(2) )+(st.sgEdit?.[m.cod]!=null?' (preço definido manualmente)':' (sugestão aceita)')+(extras.length?' · também: '+extras.join(', '):'')};
     });
-    ctrlIaLoteFamilia(regs, iaCods, user?.email);   // 👨‍👦 filho marcado = o pai; o pai leva os filhos junto (CEO 02/12/26)
+    ctrlIaLoteFamilia(regs, iaCods, user?.email, lista);   // 👨‍👦 filho marcado = o pai; o pai leva os filhos com a mesma mudança, em todos os grupos (CEO 02/12 e 04/12/26)
+    if(CTRL_IA.loteFora?.length) alert(`${CTRL_IA.loteFora.length} filho(s) ficaram de fora: ${CTRL_IA.loteFora.join(', ')}.\nO preço do filho segue o do pai — mude o pai (o filho vai junto) ou digite o preço do filho à mão.`);
     // preço igual ao de hoje (ex.: parecer "manter") não entra na fila (CEO 03/12/26): a decisão é
     // registrada, mas nenhuma ação 149,90 → 149,90 vai para a revisão/ERP
     const vivas=regs.filter(r=>Math.abs((r.preco_sugerido??r.preco_atual)-(r.preco_atual??0))>0.005||r.de_sugerido!=null||r.atac_sugerido!=null||r.ml_sugerido!=null);
@@ -6403,7 +6404,6 @@ const IA_PARAMS=[['teto','teto por degrau','% máximo de subida sobre o preço d
   ['bf_saida.folga_min','saída BF: folga mínima (meses)','mantém o preço da BF só com pelo menos esta folga de estoque',1],['bf_saida.folga_curta','saída BF: folga curta (meses)','abaixo desta folga o desconto não volta',1],['bf_saida.mk_rel_min','saída BF: markup mín. vs alvo (%)','markup no preço da BF precisa ser pelo menos este % do alvo (mediana) da CTRL',100],
   ['bf_saida.mc_dia_min','saída BF: margem/dia mín. vs preço cheio (%)','mantém o preço da BF só se a margem do site POR DIA no preço da BF (já descontado o efeito da data pelo grupo) não ficou abaixo disto contra o preço cheio; 0 = não pode cair; vazio desliga',100],['bf_saida.bgt_abaixo_max','saída BF: máx. abaixo da BGT (%)','alerta de concorrente mais alto: não mantém o preço da BF se ele fica mais que isto abaixo da BGT; vazio desliga',100],['bf_saida.desova_cob','saída BF · desova: estoque a partir de (meses)','perfil desova (CEO 02/12, HP058): com estoque para pelo menos estes meses, se vendeu bem mais com o desconto e ROAS e margem aguentam, mantém o preço da BF mesmo com os alertas; vazio desliga',1],['bf_saida.desova_mc_min','saída BF · desova: MC mínima no preço da BF (%)','margem estimada mínima no preço da BF para o perfil desova (a régua normal é a MC mínima do site)',100],['bf_saida.desova_roas_min','saída BF · desova: ROAS MC 30d mínimo','MC do site ÷ Ads de 30 dias mínima para o perfil desova; abaixo de 3 queima caixa (Normas)',1],
   ['bf_saida.roas_min','saída BF: ROAS MC 30d mínimo','alerta de Ads: não mantém o preço da BF se a MC do site ÷ Ads de 30 dias (família) está abaixo disto; vazio desliga',1],
-  ['familia_pai','família: filho segue o pai (1 = liga)','a inteligência analisa só o PAI e o filho recebe o mesmo tipo de mudança (mesmo %, manter, ou o preço da BF dele se o pai volta ao da BF); 0 ou vazio desliga',1],
   ['centena_evitar','evitar até R$ acima da centena','truque de marketing: preço que cai até este tanto acima de uma centena (ex.: 200,90 · 201,90 · 202,90) desce para a centena −0,10 (199,90); −1 desliga',1],['suspeita','BGT suspeita acima de (%)','distância maior que isto = par errado, não decide',100]];
 const iaPget=(P,k)=>k.split('.').reduce((o,x)=>o?.[x],P); const iaPset=(P,k,v)=>{ const ks=k.split('.'); let o=P; for(const x of ks.slice(0,-1)){ o[x]=o[x]||{}; o=o[x]; } o[ks.at(-1)]=v; };
 function ctrlIaRegras(){
@@ -6612,7 +6612,7 @@ function ctrlIaPergunta(f, reg, pr){
     `BGT à vista: ${f.bgt?n(f.bgt):(f.bgt_fora_desde?`FORA DO AR desde ${f.bgt_fora_desde} (o concorrente ficou sem o produto; último preço visto ${n(f.bgt_ultimo)}, NÃO usar como referência)`:'sem rastreio')}${f.bgt_data?` (lida em ${f.bgt_data})`:''}; há 30 dias era ${n(f.bgt30)} (${f.bgt&&f.bgt30?p(f.bgt/f.bgt30-1):'—'}). BGT atacado: ${n(f.bgt_b2b)} (há 30 dias ${n(f.bgt30_b2b)}).\n`+
     `Estoque útil ${f.estoque} un (+${f.transito} em trânsito), giro ${f.giro.toFixed(1)} un/mês, cobertura ${Math.min(f.cob,99).toFixed(1)} meses. Views 28d ${f.views28}, conversão ${f.conv!=null?f.conv.toFixed(1)+'%':'—'}. `+
     `Lucro total (3 canais) última semana ${n(f.lucro_s1)}, 30d ${n(f.lucro_30)}. MC 002 vs ritmo anual: s1 ${f.mc_idx_s1!=null?f.mc_idx_s1.toFixed(0)+'%':'—'} · 30d ${f.mc_idx_30!=null?f.mc_idx_30.toFixed(0)+'%':'—'}. Ads 30d ${n(f.ads30)}. Geração ${f.geracao||'—'}, curva ${f.classe||'—'}. Markup hoje ${f.mk_site?(+f.mk_site).toFixed(2):'—'} (alvo da CTRL ${f.alvo_mk?(+f.alvo_mk).toFixed(2):'—'}).\n`+
-    (ctrlIaHistTexto(f)?ctrlIaHistTexto(f)+'\n':'')+((ctrlIaParams(f.grupo).familia_pai||0)>0&&(st.famPai?.[f.cod]||[]).length?`FAMÍLIA: este produto é o PAI de ${st.famPai[f.cod].join(', ')} — os filhos recebem o mesmo tipo de mudança (mesmo %); decida pensando na família inteira.\n`:'')+
+    (ctrlIaHistTexto(f)?ctrlIaHistTexto(f)+'\n':'')+(ctrlIaFamOn(f.grupo)&&(st.famPai?.[f.cod]||[]).length?`FAMÍLIA: este produto é o PAI de ${st.famPai[f.cod].join(', ')} — os filhos recebem o mesmo tipo de mudança (mesmo %); decida pensando na família inteira.\n`:'')+
     `PROPOSTA DA REGRA: site à vista ${n(pr.site)} (${f.hoje?p(pr.site/f.hoje-1):'—'} vs hoje, ${f.bgt?p(pr.site/f.bgt-1):'—'} vs BGT) — '${reg.regra}': ${reg.motivo}. Atacado ${n(pr.atac)} (${pr.motivo_atac}).${CTRL_IA.teste[f.cod]?` Produto no GRUPO DE TESTE ${CTRL_IA.teste[f.cod].grupo_teste}.`:''}\n\n`+
     `Você conhece os dados completos deste produto (histórico de preços, vendas mensais, fase, trânsito, ações anteriores). O SEU PREÇO É A RECOMENDAÇÃO FINAL que vai para o CEO (ele só confirma ou altera): decida você se o produto fica no preço da BF, sobe ou desce. ${f.na_bf?'O produto AINDA está com o desconto da BF na loja: o preço que você der vira o preço CHEIO (padrão) e a BF continua descontando por cima até a saída da BF. ':f.hist?.bf&&!f.hist.bf.ativo?'A proposta já aplicou a decisão de saída da BF (venda × grupo, folga, saldo, MC e markup); concorde se estiver certa ou ajuste com motivo forte nos dados. ':''}Travas que o seu preço precisa respeitar, senão o sistema descarta e fica a proposta: MC do site acima do piso, no máximo o teto por degrau sobre o preço de hoje${CTRL_IA.regras[f.grupo]?.params?.classes?', dentro dos limites da curva frente à BGT':''} e atacado abaixo do site. Alta da BGT não é motivo para passar do preço final deles: o espaço para subir é a distância entre o nosso preço de hoje e o preço NOVO deles; se já estamos perto, não suba (o sistema corta). ${ctrlIaFolgaTxt(f)}Se o produto acabou de sair do desconto, compare com o preço da semana passada, não só com o de hoje — 'manter' hoje já é uma alta para o cliente. Manter o preço da BF faz sentido quando vendeu claramente mais que o grupo, tem estoque sobrando e a margem aguenta; nesse caso comece o MOTIVO com 'manter o preço da BF'. Se o produto está em grupo de teste, só mude com motivo forte.`+
     `Responda EXATAMENTE neste formato, 5 linhas:\nVEREDITO: concordo | ajustar | não mexer\nSITE: <preço à vista em R$>\nATACADO: <preço em R$>\nMOTIVO: <até 2 frases, com números>\nRISCO: <1 frase: o que vigiar>`;
@@ -6691,7 +6691,8 @@ function ctrlIaFolgaTxt(f){   // a folga DESTE produto, para a IA (CEO 02/12/26:
   return `Preço NOVO abaixo da BGT nunca fica colado nela: a folga deste produto é R$ ${o1} no site${f.bgt>0?' (abaixo da BGT, no máximo '+n(r9(f.bgt-o1))+')':''} e R$ ${o2} no atacado${f.bgt_b2b>0?' (no máximo '+n(r9(f.bgt_b2b-o2))+')':''}; o sistema leva para a folga o preço que ficar mais perto que isso. `;
 }
 /* --- FAMÍLIA pai/filho (CEO 02/12/26: "quando baterias tiverem pais e filhos, use sempre o mesmo tipo de acréscimo, redução ou
-   manutenção para todos; analise o pai e o filho recebe o mesmo tipo de mudança"). Liga por grupo: params.familia_pai=1. --- */
+   manutenção para todos; analise o pai e o filho recebe o mesmo tipo de mudança"). Vale para TODOS os grupos (CEO 04/12/26: baterias,
+   fontes, telas e teclados — "o que mudar no preço do pai, também tem que mudar no preço dos filhos"; antes só baterias, via params.familia_pai). --- */
 function ctrlIaFamPai(cod){ const ps=st.famFilho?.[cod]; return ps&&ps.length?ps[0]:null; }
 function ctrlIaFilhoProposta(itPai, fF){   // proposta do FILHO a partir da recomendação FINAL do pai
   const fP=itPai.f||{}, chP=ctrlIaEscolha(itPai), P=ctrlIaParams(fF.grupo), r9=p=>iaR90(p,P);
@@ -6763,12 +6764,12 @@ async function ctrlIaFilhoRoda(itPai, mF, autor){   // 👨‍👦 parecer do FI
   ctrlIaLinha(mF.cod);
 }
 /* --- 👨‍👦 FAMÍLIA na tela (CEO 02/12/26: "apresente apenas os pais, nunca os filhos; os filhos sempre amarrados no pai, com aquele degrau, como já
-   existia antes; quando calcular o preço do pai, joga automaticamente para os filhos"). Vale para grupo com params.familia_pai=1 (baterias): o filho
+   existia antes; quando calcular o preço do pai, joga automaticamente para os filhos"). Vale para TODOS os grupos (CEO 04/12/26): o filho
    não tem parecer próprio nem aparece sozinho na lista; o parecer do pai mostra o que cada filho recebe, e Confirmar / aprovar em lote / Descartar /
    Alterar valem para a família; a mudança do pai enviada pelo extrato também gera a dos filhos (mesma fila de revisão). --- */
-function ctrlIaFamOn(g){ return !!g&&(ctrlIaParams(g).familia_pai||0)>0; }
+function ctrlIaFamOn(g){ return true; }   // família sempre ligada, em todos os grupos (CEO 04/12/26) — o filho nunca tem preço próprio na inteligência
 function ctrlIaGrupoDe(cod){ const it=CTRL_IA.itens[cod]; return it?.m?.grupo||it?.f?.grupo||CTRL_IA.mapa?.[cod]?.grupo||null; }
-function ctrlIaPaiDe(cod, g){ const p=ctrlIaFamPai(cod); return p&&ctrlIaFamOn(g||ctrlIaGrupoDe(cod))?p:null; }
+function ctrlIaPaiDe(cod, g){ const p=ctrlIaFamPai(cod); return p&&ctrlIaFamOn(g||ctrlIaGrupoDe(cod))&&(!CTRL_IA.mapa||CTRL_IA.mapa[p])?p:null; }   // pai fora da base da CTRL (raro): o filho anda sozinho
 function ctrlIaPaiNaTela(m, outMap, lista){   // lista da CTRL: o filho nunca aparece sozinho — o pai entra no lugar dele, com os filhos no degrau logo abaixo
   const p=ctrlIaPaiDe(m.cod, m.grupo); if(!p) return null;
   const pm=outMap[p]; if(!pm) return null;   // pai fora da base da CTRL: o filho aparece como sempre (raro)
@@ -6807,34 +6808,52 @@ async function ctrlIaFilhoDecide(x, decisao, acaoId){   // decisão do filho jun
   await ctrlIaDecide(x, decisao, acaoId);
 }
 async function ctrlIaFamDecide(itPai, decisao){ for(const x of ctrlIaFilhosVao(itPai)) await ctrlIaFilhoDecide(x.it, decisao, null); }
-function ctrlIaLoteFamilia(regs, iaCods, email){   // "Aprovar selecionados": filho marcado = o pai; o pai leva os filhos (só quem muda de preço vira ação)
-  CTRL_IA.loteFam={};
+function ctrlIaLoteFamilia(regs, iaCods, email, lista){   // "Aprovar selecionados" (CEO 02/12 + 04/12/26): o filho nunca muda sozinho — filho marcado = o pai;
+  // o pai leva os filhos com a MESMA mudança (parecer da inteligência, preço digitado ou sugestão da CTRL); só preço digitado à mão NO filho vale o dele
+  CTRL_IA.loteFam={}; CTRL_IA.loteFora=[];
   const pend=c=>{ const x=CTRL_IA.itens[c]; return x&&x.estado==='pronto'&&!x.decisao&&x.pr?x:null; };
   const tira=c=>{ for(let i=regs.length-1;i>=0;i--) if(regs[i]?.cod===c) regs.splice(i,1); iaCods.delete(c); };
-  for(const c of [...iaCods]){ const p=ctrlIaPaiDe(c), ip=p&&pend(p); if(!ip) continue;
-    if(!iaCods.has(p)&&(regs.some(r=>r?.cod===p)||st.sgEdit?.[p]!=null||st.sgDe?.[p]!=null||st.sgAtac?.[p]!=null||st.sgMl?.[p]!=null)) continue;   // o pai foi com preço digitado à mão: o filho fica com o parecer dele
+  const tem=c=>regs.some(r=>r?.cod===c);
+  const mao=c=>st.sgEdit?.[c]!=null||st.sgDe?.[c]!=null||st.sgAtac?.[c]!=null||st.sgMl?.[c]!=null;
+  // 1) filho marcado sem preço digitado sai do lote; se o pai tem parecer esperando, o pai entra no lugar dele (e leva o filho)
+  for(const r of [...regs]){ const c=r?.cod, p=c&&ctrlIaPaiDe(c); if(!p||mao(c)) continue;
     tira(c);
-    if(!iaCods.has(p)){ regs.push(ctrlIaLinhaAcao(ip, email, 'aprovado em lote')); iaCods.add(p); } }
+    const ip=pend(p);
+    if(!tem(p)&&ip&&!mao(p)){ regs.push(ctrlIaLinhaAcao(ip, email, 'aprovado em lote')); iaCods.add(p); }
+    else if(!tem(p)) CTRL_IA.loteFora.push(c); }   // pai fora do lote e sem parecer: o filho não muda sozinho
+  // 2) pai com parecer da inteligência: os filhos vão com a mudança do pai (só quem muda de preço vira ação)
   for(const c of [...iaCods]){ const ip=pend(c); if(!ip) continue;
-    for(const x of ctrlIaFilhosVao(ip)){ if(iaCods.has(x.cod)) continue;
+    for(const x of ctrlIaFilhosVao(ip)){ if(iaCods.has(x.cod)||tem(x.cod)) continue;   // filho com preço digitado à mão: vale o dele
       iaCods.add(x.cod); CTRL_IA.loteFam[x.cod]=x.it;
       if(ctrlIaMuda(x.it)) regs.push(ctrlIaLinhaAcao(x.it, email, 'aprovado em lote · segue o pai '+c)); } }
+  // 3) pai com preço digitado ou com a sugestão da CTRL (sem parecer): os filhos recebem a mesma mudança (mesmo %), como no extrato
+  const mp={}; (lista||[]).forEach(m=>mp[m.cod]=m);
+  for(const r of [...regs]){ const c=r?.cod; if(!c||iaCods.has(c)||ctrlIaPaiDe(c)||!(st.famPai?.[c]||[]).length) continue;
+    const m=mp[c]||CTRL_IA.mapa?.[c]; if(!m) continue;
+    const av=r.preco_sugerido!=null&&Math.abs(r.preco_sugerido-(+m.p_site||0))>0.005?+r.preco_sugerido:null;
+    for(const x of ctrlIaFamiliaLinhas(c, m, av, r.atac_sugerido??null, email, '', 'aprovar selecionados').rows) if(!tem(x.cod)) regs.push(x); }
+}
+function ctrlIaFamiliaLinhas(cod, m, av, at, email, just, origem){   // 👨‍👦 ações dos filhos quando o PAI muda de preço por fora do parecer (extrato, preço digitado, sugestão da CTRL): mesmo %
+  const o=origem||'extrato', vazio={rows:[], txt:[], fam:false};
+  const g=m?.grupo||ctrlIaGrupoDe(cod); if(!m||!ctrlIaFamOn(g)||ctrlIaPaiDe(cod)||!(av>0||at>0)) return vazio;
+  const fs=(st.famPai?.[cod]||[]).filter(fc=>!st.abCods?.has?.(fc)).map(fc=>CTRL_IA.mapa?.[fc]||(st.markup||[]).find(x=>x.cod===fc)).filter(Boolean); if(!fs.length) return vazio;
+  const at0=m.p_atacado!=null?+m.p_atacado:null;
+  const itPai={cod, f:{cod, grupo:g, p_site:+m.p_site, atac:at0}, pr:{site:av>0?+av:+m.p_site, atac:at>0?+at:at0}, reg:{regra:o}, ia:{}};
+  const rows=[], txt=[];
+  for(const mF of fs){ const fF=ctrlIaFatos(mF), {reg, pr}=ctrlIaFilhoProposta(itPai, fF);
+    const mS=Math.abs(pr.site-fF.p_site)>0.005, mA=pr.atac!=null&&fF.atac!=null&&Math.abs(pr.atac-fF.atac)>0.005;
+    if(!mS&&!mA) continue;
+    rows.push({cod:mF.cod, canal:'002', preco_atual:fF.p_site, preco_sugerido:mS?+(+pr.site).toFixed(2):null, markup_atual:mF.mk_site??null, markup_alvo:mF._alvo??null, diagnostico:'👨‍👦 família · segue o pai '+cod+' ('+o+')',
+      de_atual:mF.p_site_de??null, de_sugerido:null, atac_atual:fF.atac, atac_sugerido:mA?+(+pr.atac).toFixed(2):null, ml_atual:mF.p_marketplace??null, ml_sugerido:null, aprovado_por:email||'?',
+      justificativa:(reg.motivo+(just?' | pai: '+just:'')).slice(0,900), obs:[mS?'POR a gravar: '+(+(pr.site/0.95).toFixed(2)):'', mA?'atacado '+(+pr.atac).toFixed(2):''].filter(Boolean).join(' · ')+' (👨‍👦 segue o pai '+cod+' — via '+o+')'});
+    txt.push(mF.cod+(mS?' site '+rf2.format(pr.site):'')+(mA?' atacado '+rf2.format(pr.atac):''));
+  }
+  return {rows, txt, fam:true};
 }
 async function ctrlIaFamiliaExtrato(cod, m, av, at, email, just){   // pai mudou no extrato → os filhos recebem a mesma mudança (mesmo %), na mesma fila de revisão
   try{
-    const g=m?.grupo||ctrlIaGrupoDe(cod); if(!m||!ctrlIaFamOn(g)||ctrlIaFamPai(cod)||!(av>0||at>0)) return '';
-    const fs=(st.famPai?.[cod]||[]).filter(fc=>!st.abCods?.has?.(fc)).map(fc=>CTRL_IA.mapa?.[fc]||(st.markup||[]).find(x=>x.cod===fc)).filter(Boolean); if(!fs.length) return '';
-    const at0=m.p_atacado!=null?+m.p_atacado:null;
-    const itPai={cod, f:{cod, grupo:g, p_site:+m.p_site, atac:at0}, pr:{site:av>0?+av:+m.p_site, atac:at>0?+at:at0}, reg:{regra:'extrato'}, ia:{}};
-    const rows=[], txt=[];
-    for(const mF of fs){ const fF=ctrlIaFatos(mF), {reg, pr}=ctrlIaFilhoProposta(itPai, fF);
-      const mS=Math.abs(pr.site-fF.p_site)>0.005, mA=pr.atac!=null&&fF.atac!=null&&Math.abs(pr.atac-fF.atac)>0.005;
-      if(!mS&&!mA) continue;
-      rows.push({cod:mF.cod, canal:'002', preco_atual:fF.p_site, preco_sugerido:mS?+(+pr.site).toFixed(2):null, markup_atual:mF.mk_site??null, markup_alvo:mF._alvo??null, diagnostico:'👨‍👦 família · segue o pai '+cod+' (extrato)',
-        de_atual:mF.p_site_de??null, de_sugerido:null, atac_atual:fF.atac, atac_sugerido:mA?+(+pr.atac).toFixed(2):null, ml_atual:mF.p_marketplace??null, ml_sugerido:null, aprovado_por:email||'?',
-        justificativa:(reg.motivo+(just?' | pai: '+just:'')).slice(0,900), obs:[mS?'POR a gravar: '+(+(pr.site/0.95).toFixed(2)):'', mA?'atacado '+(+pr.atac).toFixed(2):''].filter(Boolean).join(' · ')+' (👨‍👦 segue o pai '+cod+' — via extrato)'});
-      txt.push(mF.cod+(mS?' site '+rf2.format(pr.site):'')+(mA?' atacado '+rf2.format(pr.atac):''));
-    }
+    const {rows, txt, fam}=ctrlIaFamiliaLinhas(cod, m, av, at, email, just, 'extrato');
+    if(!fam) return '';
     if(!rows.length) return ' · 👨‍👦 filhos: a mesma mudança não mexe no preço deles';
     const {error}=await sb.from('acoes_preco').insert(rows);
     return error?' · ⚠ os filhos NÃO foram ('+error.message+')':` · 👨‍👦 ${rows.length} filho(s) com a mesma mudança: ${txt.join(' · ')}`;
@@ -6853,10 +6872,10 @@ async function ctrlIaRodar(out, lista){
   }
   const mapa={}; out.forEach(m=>mapa[m.cod]=m);
   // família (CEO 02/12/26): o filho não roda a IA — o pai decide e o filho recebe o mesmo tipo de mudança; marcou só o filho → roda o pai
-  const famOn=c=>(ctrlIaParams(mapa[c]?.grupo).familia_pai||0)>0, filhos=[];
+  const famOn=c=>ctrlIaFamOn(mapa[c]?.grupo), filhos=[];
   { const set=new Set(cods);
     for(const c of [...set]){ const p=ctrlIaFamPai(c); if(p&&mapa[p]&&famOn(c)){ set.delete(c); set.add(p); } }
-    for(const c of set){ if(!famOn(c)) continue; (st.famPai?.[c]||[]).forEach(fc=>{ if(mapa[fc]&&!set.has(fc)&&!filhos.some(x=>x.cod===fc)) filhos.push({pai:c, cod:fc}); }); }
+    for(const c of set){ if(!famOn(c)) continue; (st.famPai?.[c]||[]).forEach(fc=>{ if(mapa[fc]&&!set.has(fc)&&!st.abCods?.has?.(fc)&&!filhos.some(x=>x.cod===fc)) filhos.push({pai:c, cod:fc}); }); }   // filho em teste A/B fica com o preço do teste
     cods=[...set]; }
   const itens=cods.map(c=>mapa[c]).filter(Boolean);
   if(!itens.length) return;
@@ -7076,6 +7095,7 @@ async function ctrlIaMarcaLote(ins, cods){   // depois do "Aprovar selecionados"
 }
 async function ctrlIaAprovaTodas(lista){   // barra: aprova de uma vez todas as recomendações da lista (vão para a fila de revisão, como o Confirmar) — cada pai leva os filhos
   const {data:{user}}=await sb.auth.getUser();
+  lista=lista.filter(it=>!ctrlIaPaiDe(it.cod));   // 👨‍👦 parecer próprio de filho (antigo) não vale: o filho vai com o pai (CEO 04/12/26)
   const fam=lista.flatMap(it=>ctrlIaFilhosVao(it));
   // "manter" (preço igual) não vira ação (CEO 03/12/26) — confirma a decisão sem mandar nada pra fila
   const rows=[...lista.filter(it=>ctrlIaMuda(it)).map(it=>ctrlIaLinhaAcao(it, user?.email, 'aprovado em lote')), ...fam.filter(x=>ctrlIaMuda(x.it)).map(x=>ctrlIaLinhaAcao(x.it, user?.email, 'aprovado em lote · segue o pai '+(x.it.pr?.pai||'')))];
