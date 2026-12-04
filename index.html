@@ -330,7 +330,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261204-091523';
+const BUILD='20261204-091955';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -1687,7 +1687,7 @@ async function abreExtrato(cod, m, acao){
       <span>ML novo<br><input type="number" step="0.01" id="xMl" value="${vMl!=null?(+vMl).toFixed(2):''}" style="width:92px;text-align:right"><br><span class="gr" id="xMkM"></span></span>
       <span style="flex:1 1 320px;min-width:240px">Justificativa <span class="gr">(fica no histórico do produto)</span><br><input type="text" id="xJust" maxlength="300" placeholder="por que está mudando? ex.: BGT 8% abaixo e conversão caindo há 3 semanas" style="width:100%"><br><span class="gr" id="xMsg"></span></span>
       <button class="btn" id="xAprova" style="padding:7px 18px;flex:none">✔ OK — aprovar</button>
-      <button id="xOkProx" title="conferi e está OK — sem ajuste (mesmo efeito do ✓ da lista: sai da fila por 7 dias + 200 views) e já abre o PRÓXIMO produto da lista" style="background:var(--good);color:#fff;border:none;border-radius:9px;padding:8px 16px;flex:none;font-weight:700">✓ Sem ajuste → próximo</button>
+      <button id="xOkProx" title="conferi e está OK — sem ajuste (mesmo efeito do ✓ da lista: sai da fila até juntar +200 views) e já abre o PRÓXIMO produto da lista" style="background:var(--good);color:#fff;border:none;border-radius:9px;padding:8px 16px;flex:none;font-weight:700">✓ Sem ajuste → próximo</button>
       <button id="xAbBtn" title="Rotação semanal automática entre dois preços B2C (troca domingo 23h)" style="border:1px solid var(--accent);color:var(--accent);border-radius:9px;padding:8px 14px;flex:none;font-weight:600">🔁 Incluir teste semanal</button>
       <span id="xAbForm" class="hide" style="display:none;gap:10px;align-items:flex-end;flex-wrap:wrap">
         <span>Preço A (à vista)<br><input type="number" step="0.01" min="0" id="xAbA" value="${m?.p_site!=null?(+m.p_site).toFixed(2):''}" style="width:100px;text-align:right"></span>
@@ -4637,12 +4637,10 @@ async function renderSugestoes(){
   const pendSet=new Set((pend||[]).map(a=>a.cod));
   const revs=await tudo('acoes_preco',{select:'id,cod,criado_em,aprovado_por',eq:[],mod:q=>q.eq('status','revisado').gte('criado_em',new Date(Date.now()-7*86400e3).toISOString()).order('criado_em',{ascending:false})});
   const revMap={}; (revs||[]).forEach(r=>{ if(!revMap[r.cod]) revMap[r.cod]=r; });
-  // regra de reavaliação MISTA: produto mexido/revisado só volta após 7 dias E +200 views acumuladas desde a movimentação
+  // regra de reavaliação (CEO 04/12/26: "pode retirar o E 7 dias"): produto mexido/revisado volta
+  // quando acumular +200 views desde a movimentação — qualquer categoria, sem espera mínima de dias
   const revp=await tudo('revisao_pendente',{select:'cod,mov_em,views_desde',eq:[]});
-  const ocultosMov={}; (revp||[]).forEach(r=>{
-    const dias=(Date.now()-new Date(r.mov_em).getTime())/864e5;
-    if(dias<7||(+r.views_desde||0)<200) ocultosMov[r.cod]=r;
-  });
+  const ocultosMov={}; (revp||[]).forEach(r=>{ if((+r.views_desde||0)<200) ocultosMov[r.cod]=r; });
   const execs=await tudo('acoes_preco',{select:'cod,preco_atual,preco_sugerido,atac_atual,atac_sugerido,ml_atual,ml_sugerido,executado_em,aprovado_por,justificativa',eq:[],mod:q=>q.eq('status','executado').gte('executado_em',new Date(Date.now()-30*86400e3).toISOString()).order('executado_em',{ascending:false})});
   const execMap={}; (execs||[]).forEach(r=>{ if(!execMap[r.cod]) execMap[r.cod]=r; });
   const aprA=(pend||[]).filter(a=>a.status==='aprovado'||a.status==='triagem'), emExec=(pend||[]).filter(a=>a.status==='executar'), comErro=(pend||[]).filter(a=>a.status==='erro');
@@ -4657,7 +4655,7 @@ async function renderSugestoes(){
   await carregaFamilia();   // 👨‍👦 pai/filho (CEO 05/11/26) — ex. BB11-DE080 → DE080-H
   await ctrlIaCarrega();    // 🧠 regras por grupo, grupos de teste, rodadas, BGT de 30 dias atrás (CEO 01/12/26)
   const {out,medConv}=montaSugestoes();
-  ctrlIaFunil(ocultosMov,out);   // 🧠 rodada decidida = revisado (7d E 200 views); pendente = no painel; gatilho 🔔 traz de volta (CEO 02/12/26)
+  ctrlIaFunil(ocultosMov,out);   // 🧠 rodada decidida = revisado (volta com +200 views — CEO 04/12/26); pendente = no painel; gatilho 🔔 traz de volta antes
   if(st.sgClasseAuto===undefined){
     st.sgClasse={1:'A',2:'B',3:'C',4:'D'}[new Date().getDay()]??null;
     st.sgClasseAuto=true;
@@ -4716,7 +4714,7 @@ async function renderSugestoes(){
       <button class="kpi" id="sgZero" style="padding:7px 14px">📦 <span id="sgZeroLb">ocultar estoque 0</span> (<span id="sgZeroN">…</span>)</button>
       <span style="display:inline-flex;border:1px solid var(--hair);border-radius:10px;overflow:hidden;flex:none">${[
         ['avaliar','🎯 Para avaliar',null,'a fila de trabalho: sem pendência e com evidência suficiente — ordenada por giro/mês'],
-        ['aguardando','⏳ Aguardando',nAguardando,'mexidos/revisados juntando amostra: voltam à fila após 7 dias E +200 views desde a movimentação — cada linha mostra o progresso, o que foi feito e o ↩ pra desfazer revisão'],
+        ['aguardando','⏳ Aguardando',nAguardando,'mexidos/revisados juntando amostra: voltam à fila ao acumular +200 views desde a movimentação (qualquer categoria, sem espera de dias) — cada linha mostra o progresso, o que foi feito e o ↩ pra desfazer revisão'],
         ['tudo','👁 Tudo',null,'lista completa (menos a fila de execução), na ordem por impacto'],
       ].map(([id,lb,n,tip])=>`<button data-ver="${id}" title="${tip}" style="padding:7px 13px;border:none;border-right:1px solid var(--hair);font-size:12.5px;${VER===id?'background:var(--accent-soft);color:var(--accent);font-weight:700':'background:var(--surface);color:var(--ink2)'}">${lb}${n!=null?' ('+nf.format(n)+')':''}</button>`).join('')}</span>
       <button class="kpi" id="sgTudo" style="padding:7px 14px">☑ selecionar tudo</button>
@@ -4810,7 +4808,7 @@ async function renderSugestoes(){
       tr.innerHTML=`<td style="text-align:center"><input type="checkbox" data-cod="${esc(m.cod)}" ${st.sgSel.has(m.cod)?'checked':''} style="width:16px;height:16px"></td>
         <td style="text-align:left;white-space:nowrap${m._nivel>0?';padding-left:'+(10+m._nivel*20)+'px':''}">${m._nivel>0?`<span style="color:var(--lar);font-weight:800" title="variação (filho) de ${esc((st.famFilho[m.cod]||[])[0]||'')} — vendida DENTRO da página do pai, logo acima">↳</span> `:''}<span class="cod" data-mc="${esc(m.cod)}" style="cursor:pointer;border-bottom:1px dotted var(--muted)" title="${esc(m.descricao||'')} — clique: raio-X de MC por canal">${esc(m.cod)}</span>${m._classe?`<span class="abcchip abc-${m._classe}" title="curva ${m._classe} da venda 12m">${m._classe}</span>`:''} <span data-ext="${esc(m.cod)}" title="extrato semanal completo — 26 semanas (saldo, folga, preços, BGT, vendas, conversão, ads, lucro) + preço novo" style="cursor:pointer;opacity:.7">📊</span> <span data-nota="${esc(m.cod)}" title="anotar na ata do dia" style="cursor:pointer;opacity:.65">📝</span> ${VER==='aguardando'
           ?(revMap[m.cod]?`<span data-undorev="${revMap[m.cod].id}" title="revisado por ${esc(revMap[m.cod].aprovado_por||'')} em ${new Date(revMap[m.cod].criado_em).toLocaleDateString('pt-BR')} — clique para DESFAZER (volta pra fila)" style="cursor:pointer;color:var(--warn);font-weight:700">↩</span>`:'')
-          :`<span data-rev="${esc(m.cod)}" title="conferi e está OK — volta à fila após 7 dias e +200 views" style="cursor:pointer;color:var(--good);font-weight:700;opacity:.75">✓</span>`}<br><span class="gr">${esc(m.grupo||'')}</span>${ctrlIaBadge(m.cod)}${(VER==='aguardando'&&execMap[m.cod])?(e=>`<br><span class="gr" style="color:var(--accent)"${e.justificativa?` title="${esc(e.justificativa)} — ${esc(e.aprovado_por||'')}"`:''}>⚡ ${e.preco_sugerido!=null?rf2.format(e.preco_atual)+'→'+rf2.format(e.preco_sugerido):''}${e.atac_sugerido!=null?' · atac→'+rf2.format(e.atac_sugerido):''}${e.ml_sugerido!=null?' · ml→'+rf2.format(e.ml_sugerido):''} · ${new Date(e.executado_em).toLocaleDateString('pt-BR').slice(0,5)}</span>${e.justificativa?`<br><span class="gr" style="font-style:italic">“${esc(e.justificativa.slice(0,70))}${e.justificativa.length>70?'…':''}”</span>`:''}`)(execMap[m.cod]):''}${(VER==='aguardando'&&ocultosMov[m.cod])?(r=>{const dias=Math.floor((Date.now()-new Date(r.mov_em).getTime())/864e5);return `<br><span class="gr" style="color:var(--warn)" title="volta à fila quando completar 7 dias E 200 views desde a movimentação">⏳ ${nf.format(r.views_desde)}/200 views · ${nf.format(dias)}/7 dias</span>`;})(ocultosMov[m.cod]):''}</td>
+          :`<span data-rev="${esc(m.cod)}" title="conferi e está OK — volta à fila ao juntar +200 views" style="cursor:pointer;color:var(--good);font-weight:700;opacity:.75">✓</span>`}<br><span class="gr">${esc(m.grupo||'')}</span>${ctrlIaBadge(m.cod)}${(VER==='aguardando'&&execMap[m.cod])?(e=>`<br><span class="gr" style="color:var(--accent)"${e.justificativa?` title="${esc(e.justificativa)} — ${esc(e.aprovado_por||'')}"`:''}>⚡ ${e.preco_sugerido!=null?rf2.format(e.preco_atual)+'→'+rf2.format(e.preco_sugerido):''}${e.atac_sugerido!=null?' · atac→'+rf2.format(e.atac_sugerido):''}${e.ml_sugerido!=null?' · ml→'+rf2.format(e.ml_sugerido):''} · ${new Date(e.executado_em).toLocaleDateString('pt-BR').slice(0,5)}</span>${e.justificativa?`<br><span class="gr" style="font-style:italic">“${esc(e.justificativa.slice(0,70))}${e.justificativa.length>70?'…':''}”</span>`:''}`)(execMap[m.cod]):''}${(VER==='aguardando'&&ocultosMov[m.cod])?(r=>{const dias=Math.floor((Date.now()-new Date(r.mov_em).getTime())/864e5);return `<br><span class="gr" style="color:var(--warn)" title="volta à fila quando completar 200 views desde a movimentação (sem espera mínima de dias — CEO 04/12/26)">⏳ ${nf.format(r.views_desde)}/200 views · há ${nf.format(dias)} dia(s)</span>`;})(ocultosMov[m.cod]):''}</td>
         ${st.sgAB?(t=>t?`<td style="white-space:nowrap"><span style="background:var(--accent-soft);color:var(--accent);padding:1px 8px;border-radius:9px;font-size:11px;font-weight:700">${t.modo==='diario'?'🌗 diário':'🔁 semanal'}</span></td><td style="white-space:nowrap;font-size:12px">${new Date(t.criado_em).toLocaleDateString('pt-BR')}<br><span class="gr" style="font-size:10.5px">${Math.max(1,Math.round((Date.now()-new Date(t.criado_em))/864e5))}d</span></td>`:'<td>—</td><td>—</td>')(st.abInfo?.[m.cod]):''}
         <td><span class="gr">${GERLB[m.geracao]||m.geracao}</span></td>
         <td>${nf.format(m._saldo||0)}${m._transito?`<br><span class="gr" title="encomendado em importação (POs abertos, qtd pendente)">(+${nf.format(m._transito)})</span>`:''}</td>
@@ -6317,7 +6315,7 @@ function ctrlIaBadge(cod){
   return `<span data-iab="${esc(cod)}">${h}</span>`;
 }
 function ctrlIaBadgeAtualiza(cod){ const el=document.querySelector(`[data-iab="${CSS.escape(cod)}"]`); if(el) el.outerHTML=ctrlIaBadge(cod); }   // chip da linha acompanha rodada/decisão sem recarregar (CEO 02/12/26)
-/* --- funil (CEO 02/12/26): produto rodado pela inteligência sai do 🎯 como um revisado (view revisao_pendente: 7 dias E +200 views)
+/* --- funil (CEO 02/12/26; 04/12/26: só +200 views, sem espera de dias): produto rodado pela inteligência sai do 🎯 como um revisado (view revisao_pendente)
    e volta ANTES se um gatilho disparar: BGT mudou ≥ 2% (ou saiu/voltou) HOJE vs o dia útil anterior (segunda ↔ sexta — CEO 03/12/26);
    folga cruzou 0,5 mês ou MC s1/30d caiu de ≥100% para <100% desde a rodada.
    Rodada ainda 'pendente' (sem decisão) fica fora do 🎯 e aparece no painel 🧠 para decidir. --- */
@@ -6341,7 +6339,7 @@ function ctrlIaGatilho(m, r){
 }
 function ctrlIaFunil(ocultosMov, out){
   // (CEO 02/12/26) parecer ESPERANDO decisão = trabalho: o produto fica na lista normal (🎯 Para avaliar) com o parecer
-  // logo abaixo dele. Decidido (confirmar/alterar/descartar) = revisado: ⏳ 7 dias E +200 views, salvo gatilho 🔔.
+  // logo abaixo dele. Decidido (confirmar/alterar/descartar) = revisado: ⏳ até +200 views (CEO 04/12/26), salvo gatilho 🔔.
   CTRL_IA.out=out; CTRL_IA.mapa={}; out.forEach(m=>CTRL_IA.mapa[m.cod]=m);   // 👨‍👦 linhas da CTRL por código (o parecer do pai deriva os filhos)
   CTRL_IA.gatilho={};
   for(const k of Object.keys(CTRL_IA.itens)){ if(CTRL_IA.itens[k].decisao) delete CTRL_IA.itens[k]; }   // decididos saem no recarregar (o chip 🧠 fica na linha)
@@ -6446,7 +6444,7 @@ function ctrlIaRegrasCompleto(){
       <ol style="margin:4px 0 0 18px;padding:0;line-height:1.45">${linhas.map(l=>`<li>${esc(l)}</li>`).join('')}</ol>
       ${chips?`<div style="margin-top:6px;display:flex;gap:4px;flex-wrap:wrap" title="números que o motor usa — a IA lê o texto acima">${chips}</div>`:''}
       ${P.classes?`<div class="gr" style="margin-top:6px">Limites por curva ABC vs BGT: ${['A','B','C','D'].filter(c=>P.classes[c]).map(c=>`<span class="abcchip abc-${c}" style="margin-left:0">${c}</span> <b>−${(P.classes[c].abaixo*100).toFixed(0)}% … +${(P.classes[c].acima*100).toFixed(0)}%</b>`).join(' &nbsp; ')} <span title="o motor corta a proposta nesses limites; acima do teto da classe ele propõe BAIXAR, e isso só vai com o seu OK">ⓘ</span></div>`:''}
-      <div class="gr" style="margin-top:6px">Controle de "já visto": produto rodado e decidido sai de 🎯 Para avaliar e vai para ⏳ Aguardando por 7 dias E +200 views (igual ao ✓ revisado); volta antes, com chip 🔔, se a BGT mudar ≥ 2% ou sair/voltar do ar, a folga cruzar 0,5 mês ou a MC (s1/30d) cair abaixo de 100%. Rodada sem decisão fica em 🎯 Para avaliar, com o parecer numa linha logo abaixo do produto, até você confirmar, alterar ou descartar.</div></div>`;
+      <div class="gr" style="margin-top:6px">Controle de "já visto": produto rodado e decidido sai de 🎯 Para avaliar e vai para ⏳ Aguardando até juntar +200 views (igual ao ✓ revisado — sem espera mínima de dias); volta antes, com chip 🔔, se a BGT mudar ≥ 2% ou sair/voltar do ar, a folga cruzar 0,5 mês ou a MC (s1/30d) cair abaixo de 100%. Rodada sem decisão fica em 🎯 Para avaliar, com o parecer numa linha logo abaixo do produto, até você confirmar, alterar ou descartar.</div></div>`;
   }
   const ed=document.getElementById('sgIaEd'); if(ed) ed.onclick=()=>ctrlIaEditaRegras(g);
 }
