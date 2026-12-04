@@ -330,7 +330,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261203-135806';
+const BUILD='20261204-091523';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -4650,7 +4650,10 @@ async function renderSugestoes(){
   // Lucro total por produto (coluna da lista, pedido do CEO 14/09/26): soma das 3 unidades — sem1 = última semana fechada, mc30 = 30 dias
   for(const m of st.markup){ let s1=null,d30=null; for(const un of ['001','002','005']){ const r=st.mcAll[m.cod+'|'+un]; if(r){ s1=(s1||0)+(+r.sem1||0); d30=(d30||0)+(+r.mc30||0); } } m._lucroS1=s1; m._lucro30=d30; }
   if(!st.adsJan){ st.adsJan={}; try{ (await tudo('fato_ads_janelas',{eq:[]})).forEach(r=>st.adsJan[r.cod]=r); }catch(e){} }
-  if(!st.ccMap){ st.ccMap={}; (await tudo('concorrencia_atual',{select:'cod,data,cc_avista,cc_b2b',eq:[]})).forEach(r=>st.ccMap[r.cod]=r); }
+  // BGT SEMPRE fresca ao entrar na CTRL (CEO 04/12/26): a aba fica aberta o dia todo e o cache de sessão
+  // segurava a leitura de ontem — o gatilho 🔔 comparava ontem × anteontem e calava mesmo com a BGT
+  // mudando hoje (caso B156XW02-V.2, 206,34→179,90 em 04/12). É 1 consulta pequena (~700 linhas).
+  st.ccMap={}; (await tudo('concorrencia_atual',{select:'cod,data,cc_avista,cc_b2b',eq:[]})).forEach(r=>st.ccMap[r.cod]=r);
   await carregaFamilia();   // 👨‍👦 pai/filho (CEO 05/11/26) — ex. BB11-DE080 → DE080-H
   await ctrlIaCarrega();    // 🧠 regras por grupo, grupos de teste, rodadas, BGT de 30 dias atrás (CEO 01/12/26)
   const {out,medConv}=montaSugestoes();
