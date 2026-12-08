@@ -330,7 +330,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261208-092944';
+const BUILD='20261208-111527';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -6318,7 +6318,7 @@ function ctrlIaBadge(cod){
 function ctrlIaBadgeAtualiza(cod){ const el=document.querySelector(`[data-iab="${CSS.escape(cod)}"]`); if(el) el.outerHTML=ctrlIaBadge(cod); }   // chip da linha acompanha rodada/decisão sem recarregar (CEO 02/12/26)
 /* --- funil (CEO 02/12/26; 04/12/26: só +200 views, sem espera de dias): produto rodado pela inteligência sai do 🎯 como um revisado (view revisao_pendente)
    e volta ANTES se um gatilho disparar: BGT mudou ≥ 2% (ou saiu/voltou) HOJE vs o dia útil anterior (segunda ↔ sexta — CEO 03/12/26);
-   folga cruzou 0,5 mês ou MC s1/30d caiu de ≥100% para <100% desde a rodada.
+   folga cruzou 1 mês (faixa crítica, params.cob_critica — CEO 08/12/26; antes 0,5) ou MC s1/30d caiu de ≥100% para <100% desde a rodada.
    Rodada ainda 'pendente' (sem decisão) fica fora do 🎯 e aparece no painel 🧠 para decidir. --- */
 function ctrlIaGatilho(m, r){
   const f0=r?.proposta?.fatos; if(!f0) return null; const f=ctrlIaFatos(m); const out=[];
@@ -6334,7 +6334,8 @@ function ctrlIaGatilho(m, r){
     else if(b0&&!f.bgt) out.push(`BGT saiu do ar (${dm(refD)} estava ${rf2.format(b0)})`);
     else if(!b0&&f.bgt) out.push(`BGT voltou: ${rf2.format(f.bgt)} (sem leitura em ${dm(refD)})`);
   }
-  if(f0.cob!=null&&f.cob!=null&&((f0.cob<0.5)!==(f.cob<0.5))) out.push(`folga ${d2(f0.cob)}→${d2(f.cob)} mês (${f0.estoque??'—'}→${f.estoque} un)`);
+  const crG=+ctrlIaParams(f.grupo).cob_critica||1;   // folga cruzou a faixa crítica (CEO 08/12/26: < 1 mês; antes o gatilho era 0,5)
+  if(f0.cob!=null&&f.cob!=null&&((f0.cob<crG)!==(f.cob<crG))) out.push(`folga ${d2(f0.cob)}→${d2(f.cob)} mês (${f0.estoque??'—'}→${f.estoque} un)`);
   for(const [k,lb] of [['mc_idx_s1','MC s1'],['mc_idx_30','MC 30d']]){ const a=f0[k], b=f[k]; if(a!=null&&b!=null&&a>=100&&b<100) out.push(`${lb} ${a.toFixed(0)}%→${b.toFixed(0)}%`); }
   return out.length?out.join(' · '):null;
 }
@@ -6405,7 +6406,8 @@ const IA_PARAMS=[['teto','teto por degrau','% máximo de subida sobre o preço d
   ['bf_saida.mc_dia_min','saída BF: margem/dia mín. vs preço cheio (%)','mantém o preço da BF só se a margem do site POR DIA no preço da BF (já descontado o efeito da data pelo grupo) não ficou abaixo disto contra o preço cheio; 0 = não pode cair; vazio desliga',100],['bf_saida.bgt_abaixo_max','saída BF: máx. abaixo da BGT (%)','alerta de concorrente mais alto: não mantém o preço da BF se ele fica mais que isto abaixo da BGT; vazio desliga',100],['bf_saida.desova_cob','saída BF · desova: estoque a partir de (meses)','perfil desova (CEO 02/12, HP058): com estoque para pelo menos estes meses, se vendeu bem mais com o desconto e ROAS e margem aguentam, mantém o preço da BF mesmo com os alertas; vazio desliga',1],['bf_saida.desova_mc_min','saída BF · desova: MC mínima no preço da BF (%)','margem estimada mínima no preço da BF para o perfil desova (a régua normal é a MC mínima do site)',100],['bf_saida.desova_roas_min','saída BF · desova: ROAS MC 30d mínimo','MC do site ÷ Ads de 30 dias mínima para o perfil desova; abaixo de 3 queima caixa (Normas)',1],
   ['bf_saida.roas_min','saída BF: ROAS MC 30d mínimo','alerta de Ads: não mantém o preço da BF se a MC do site ÷ Ads de 30 dias (família) está abaixo disto; vazio desliga',1],
   ['centena_evitar','evitar até R$ acima da centena','truque de marketing: preço que cai até este tanto acima de uma centena (ex.: 200,90 · 201,90 · 202,90) desce para a centena −0,10 (199,90); −1 desliga',1],['suspeita','BGT suspeita acima de (%)','distância maior que isto = par errado, não decide',100],
-  ['cob_baixa','folga de estoque baixa abaixo de (meses)','folga do Hub (estoque em mãos ÷ média oficial 60d/2, sem lotões) abaixo disto = estoque curto, pode subir para racionar; igual ou acima NÃO é baixa (CEO 08/12/26: "folga de 2 não é baixa")',1],
+  ['cob_atencao','folga: atenção abaixo de (meses)','folga do Hub (estoque em mãos ÷ média oficial 60d/2, sem lotões): daqui para cima o estoque é totalmente normal e não é motivo para subir; abaixo disto pede atenção, mas sozinha não justifica aumento, só junto com outros sinais (CEO 08/12/26)',1],
+  ['cob_critica','folga: crítica abaixo de (meses)','folga do Hub abaixo disto = faixa crítica (racionamento): sempre que possível sobe, salvo algo muito negativo dizendo o contrário; cruzar este limite também devolve o produto ao 🎯 (CEO 08/12/26)',1],
   ['tarja_min','tarja Google: subida mínima no site (R$)','produto sem alta de preço no período provavelmente tem a tarja de desconto no Google: só sobe o site se for pelo menos isto; abaixo, fica (CEO 08/12/26); 0 desliga',1],
   ['tarja_dias','tarja Google: período sem alta (dias)','alta de preço do site dentro deste período (e que não voltou) = certamente sem tarja; subida pequena liberada',1]];
 const iaPget=(P,k)=>k.split('.').reduce((o,x)=>o?.[x],P); const iaPset=(P,k,v)=>{ const ks=k.split('.'); let o=P; for(const x of ks.slice(0,-1)){ o[x]=o[x]||{}; o=o[x]; } o[ks.at(-1)]=v; };
@@ -6447,7 +6449,7 @@ function ctrlIaRegrasCompleto(){
       <ol style="margin:4px 0 0 18px;padding:0;line-height:1.45">${linhas.map(l=>`<li>${esc(l)}</li>`).join('')}</ol>
       ${chips?`<div style="margin-top:6px;display:flex;gap:4px;flex-wrap:wrap" title="números que o motor usa — a IA lê o texto acima">${chips}</div>`:''}
       ${P.classes?`<div class="gr" style="margin-top:6px">Limites por curva ABC vs BGT: ${['A','B','C','D'].filter(c=>P.classes[c]).map(c=>`<span class="abcchip abc-${c}" style="margin-left:0">${c}</span> <b>−${(P.classes[c].abaixo*100).toFixed(0)}% … +${(P.classes[c].acima*100).toFixed(0)}%</b>`).join(' &nbsp; ')} <span title="o motor corta a proposta nesses limites; acima do teto da classe ele propõe BAIXAR, e isso só vai com o seu OK">ⓘ</span></div>`:''}
-      <div class="gr" style="margin-top:6px">Controle de "já visto": produto rodado e decidido sai de 🎯 Para avaliar e vai para ⏳ Aguardando até juntar +200 views (igual ao ✓ revisado — sem espera mínima de dias); volta antes, com chip 🔔, se a BGT mudar ≥ 2% ou sair/voltar do ar, a folga cruzar 0,5 mês ou a MC (s1/30d) cair abaixo de 100%. Rodada sem decisão fica em 🎯 Para avaliar, com o parecer numa linha logo abaixo do produto, até você confirmar, alterar ou descartar.</div></div>`;
+      <div class="gr" style="margin-top:6px">Controle de "já visto": produto rodado e decidido sai de 🎯 Para avaliar e vai para ⏳ Aguardando até juntar +200 views (igual ao ✓ revisado — sem espera mínima de dias); volta antes, com chip 🔔, se a BGT mudar ≥ 2% ou sair/voltar do ar, a folga cruzar 1 mês (entrar ou sair da faixa crítica) ou a MC (s1/30d) cair abaixo de 100%. Rodada sem decisão fica em 🎯 Para avaliar, com o parecer numa linha logo abaixo do produto, até você confirmar, alterar ou descartar.</div></div>`;
   }
   const ed=document.getElementById('sgIaEd'); if(ed) ed.onclick=()=>ctrlIaEditaRegras(g);
 }
@@ -6484,9 +6486,9 @@ function iaOffsetAtac(cod,P){ let h=2166136261; for(const ch of cod+'|001'){ h^=
 /* --- decisão automática (CEO 02/12/26: "não gostei de eu escolher; quero que você escolha se mantemos o preço BF ou se subimos
    ou descemos — checa venda, folga, saldo, markup"). A regra já sai com a decisão de saída da BF; a IA dá a palavra final dentro
    das travas; o CEO só confirma ou altera. IA_VERSAO marca a geração da regra (pareceres antigos ganham o botão de refazer). --- */
-const IA_VERSAO=4;   // 4 = folga oficial do Hub + tarja de desconto do Google (CEO 08/12/26)
+const IA_VERSAO=5;   // 4 = folga oficial do Hub + tarja de desconto do Google; 5 = escala da folga: ≥ 2 meses normal · 1–2 atenção · < 1 crítica (CEO 08/12/26)
 function ctrlIaParams(g){ const R=CTRL_IA.regras[g];
-  return {teto:.20, piso_mc:.30, folga_min:1, folga_max:5, folga_atac_min:3, folga_atac_max:8, acima:{}, fracao_alta:.70, abrupto:.10, cob_colar:12, manter:.20, suspeita:.60, cob_baixa:2, tarja_min:10, tarja_dias:21, ...(R?.params||{}),
+  return {teto:.20, piso_mc:.30, folga_min:1, folga_max:5, folga_atac_min:3, folga_atac_max:8, acima:{}, fracao_alta:.70, abrupto:.10, cob_colar:12, manter:.20, suspeita:.60, cob_atencao:2, cob_critica:1, tarja_min:10, tarja_dias:21, ...(R?.params||{}),
     bf_saida:{lift_min:.30, qtd_min:5, folga_min:3, folga_curta:1, mk_rel_min:.80, ...(R?.params?.bf_saida||{})}}; }
 function iaSaidaBf(P, f, base){
   const bf=f?.hist?.bf; if(!bf||bf.ativo||!(bf.preco>0)) return base;
@@ -6696,11 +6698,24 @@ function ctrlIaFolgaTxt(f){   // a folga DESTE produto, para a IA (CEO 02/12/26:
 }
 /* --- FOLGA DE ESTOQUE OFICIAL (CEO 08/12/26, caso BB11-LE043): a IA recalculou a folga com a venda dos últimos 30 dias (BF + estoque
    novo + 50 un de atacado em 02/12) e achou 2,0 meses "abaixo do piso de 3"; a folga do Hub era 3,5. Vale SEMPRE a folga do Hub
-   (estoque em mãos ÷ média oficial = venda de 60 dias ÷ 2, sem lotões do atacado) e folga de 2 meses ou mais NÃO é baixa (params.cob_baixa). --- */
+   (estoque em mãos ÷ média oficial = venda de 60 dias ÷ 2, sem lotões do atacado), lida na ESCALA do CEO (08/12/26, 2º ajuste):
+   - 2 meses ou mais (params.cob_atencao) = estoque totalmente normal: não é motivo para subir;
+   - entre 1 e 2 meses = atenção: sozinha NÃO é motivo de aumento, só junto com outros sinais;
+   - abaixo de 1 mês (params.cob_critica) = faixa crítica, racionamento: sempre que possível sobe, salvo algo muito negativo.
+   A folga do Hub nunca fica negativa ("abaixo de zero" era do sistema antigo, que simulava 12 semanas): a faixa mais grave é < 1 mês.
+   Sem estoque em mãos o preço não vende nada agora (o trânsito não é estoque). --- */
+function ctrlIaFaixaFolga(f){
+  const P=ctrlIaParams(f.grupo), at=+P.cob_atencao||2, cr=+P.cob_critica||1, u=v=>(+v).toFixed(1).replace('.',',');
+  if(!(f.estoque>0)) return {faixa:'sem estoque', at, cr, val:'sem estoque', txt:'sem estoque em mãos: o preço não vende nada agora e o estoque não é motivo para mexer'};
+  if(!(f.giro>0)) return {faixa:'normal', at, cr, val:'infinita (sem venda na média oficial)', txt:'faixa NORMAL: sem venda na média oficial, estoque normal ou sobrando'};
+  const c=+f.cob, perto=Math.abs(c-at)<0.05||Math.abs(c-cr)<0.05, v=(perto?(Math.floor(c*100)/100).toFixed(2).replace('.',','):u(Math.min(c,99)))+(c<1.05?' mês':' meses');   // perto do limite: 2 casas truncadas (0,99 não vira "1,0" na faixa crítica)
+  if(c>=at) return {faixa:'normal', at, cr, val:v, txt:`faixa NORMAL (${u(at)} meses ou mais): estoque totalmente normal, não é motivo para subir`};
+  if(c>=cr) return {faixa:'atenção', at, cr, val:v, txt:`faixa de ATENÇÃO (entre ${u(cr)} e ${u(at)} meses): sozinha NÃO é motivo para subir; só pesa junto com outros sinais`};
+  return {faixa:'crítica', at, cr, val:v, txt:`faixa CRÍTICA (abaixo de ${u(cr)} mês): racionamento — sempre que possível suba; o aumento é muito provável, salvo algo muito negativo dizendo o contrário`};
+}
 function ctrlIaFolgaHubTxt(f){
-  const P=ctrlIaParams(f.grupo), cb=+P.cob_baixa||2, u=v=>(+v).toFixed(1).replace('.',',');
-  const c=!(f.estoque>0)?'sem estoque':!(f.giro>0)?'sem venda na média oficial (folga infinita)':u(Math.min(f.cob,99))+' meses';
-  return `FOLGA DE ESTOQUE OFICIAL (a do Hub): ${c} = estoque em mãos ÷ média oficial de ${u(f.giro||0)} un/mês (venda dos últimos 60 dias ÷ 2, sem os lotões do atacado). Use SEMPRE esta folga: não recalcule com a venda dos últimos 30 dias, da semana ou do mês — a BF e os pedidos grandes de distribuidor no atacado inflam o ritmo recente e derrubam a conta. Folga de ${u(cb)} meses ou mais NÃO é baixa e não é motivo para subir preço; só abaixo de ${u(cb)} meses o estoque está curto (pode subir para racionar), e abaixo de 1 mês é ruptura. O trânsito não é estoque.`;
+  const fx=ctrlIaFaixaFolga(f), u=v=>(+v).toFixed(1).replace('.',',');
+  return `FOLGA DE ESTOQUE OFICIAL (a do Hub): ${fx.val} = estoque em mãos ÷ média oficial de ${u(f.giro||0)} un/mês (venda dos últimos 60 dias ÷ 2, sem os lotões do atacado). Use SEMPRE esta folga: não recalcule com a venda dos últimos 30 dias, da semana ou do mês — a BF e os pedidos grandes de distribuidor no atacado inflam o ritmo recente e derrubam a conta. ESCALA DA FOLGA (CEO 08/12/26): ${u(fx.at)} meses ou mais = estoque totalmente normal, não é motivo para subir; entre ${u(fx.cr)} e ${u(fx.at)} meses = atenção — sozinha não é motivo de aumento, só junto com outros sinais (venda acelerando, conversão forte, reposição longe); abaixo de ${u(fx.cr)} mês = faixa crítica, racionamento — sempre que possível suba, salvo algo muito negativo dizendo o contrário. ESTE PRODUTO: ${fx.txt}. O trânsito não é estoque.`;
 }
 /* --- 🏷️ TARJA DE DESCONTO DO GOOGLE (CEO 08/12/26, caso BB11-LE043: a IA subiu R$ 3 no site). O Google Shopping mostra a tarja de
    desconto em quem baixou o preço e não subiu depois; uma subida pequena derruba a tarja e não compensa.
