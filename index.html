@@ -330,7 +330,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261204-144207';
+const BUILD='20261208-092944';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -6404,7 +6404,10 @@ const IA_PARAMS=[['teto','teto por degrau','% máximo de subida sobre o preço d
   ['bf_saida.folga_min','saída BF: folga mínima (meses)','mantém o preço da BF só com pelo menos esta folga de estoque',1],['bf_saida.folga_curta','saída BF: folga curta (meses)','abaixo desta folga o desconto não volta',1],['bf_saida.mk_rel_min','saída BF: markup mín. vs alvo (%)','markup no preço da BF precisa ser pelo menos este % do alvo (mediana) da CTRL',100],
   ['bf_saida.mc_dia_min','saída BF: margem/dia mín. vs preço cheio (%)','mantém o preço da BF só se a margem do site POR DIA no preço da BF (já descontado o efeito da data pelo grupo) não ficou abaixo disto contra o preço cheio; 0 = não pode cair; vazio desliga',100],['bf_saida.bgt_abaixo_max','saída BF: máx. abaixo da BGT (%)','alerta de concorrente mais alto: não mantém o preço da BF se ele fica mais que isto abaixo da BGT; vazio desliga',100],['bf_saida.desova_cob','saída BF · desova: estoque a partir de (meses)','perfil desova (CEO 02/12, HP058): com estoque para pelo menos estes meses, se vendeu bem mais com o desconto e ROAS e margem aguentam, mantém o preço da BF mesmo com os alertas; vazio desliga',1],['bf_saida.desova_mc_min','saída BF · desova: MC mínima no preço da BF (%)','margem estimada mínima no preço da BF para o perfil desova (a régua normal é a MC mínima do site)',100],['bf_saida.desova_roas_min','saída BF · desova: ROAS MC 30d mínimo','MC do site ÷ Ads de 30 dias mínima para o perfil desova; abaixo de 3 queima caixa (Normas)',1],
   ['bf_saida.roas_min','saída BF: ROAS MC 30d mínimo','alerta de Ads: não mantém o preço da BF se a MC do site ÷ Ads de 30 dias (família) está abaixo disto; vazio desliga',1],
-  ['centena_evitar','evitar até R$ acima da centena','truque de marketing: preço que cai até este tanto acima de uma centena (ex.: 200,90 · 201,90 · 202,90) desce para a centena −0,10 (199,90); −1 desliga',1],['suspeita','BGT suspeita acima de (%)','distância maior que isto = par errado, não decide',100]];
+  ['centena_evitar','evitar até R$ acima da centena','truque de marketing: preço que cai até este tanto acima de uma centena (ex.: 200,90 · 201,90 · 202,90) desce para a centena −0,10 (199,90); −1 desliga',1],['suspeita','BGT suspeita acima de (%)','distância maior que isto = par errado, não decide',100],
+  ['cob_baixa','folga de estoque baixa abaixo de (meses)','folga do Hub (estoque em mãos ÷ média oficial 60d/2, sem lotões) abaixo disto = estoque curto, pode subir para racionar; igual ou acima NÃO é baixa (CEO 08/12/26: "folga de 2 não é baixa")',1],
+  ['tarja_min','tarja Google: subida mínima no site (R$)','produto sem alta de preço no período provavelmente tem a tarja de desconto no Google: só sobe o site se for pelo menos isto; abaixo, fica (CEO 08/12/26); 0 desliga',1],
+  ['tarja_dias','tarja Google: período sem alta (dias)','alta de preço do site dentro deste período (e que não voltou) = certamente sem tarja; subida pequena liberada',1]];
 const iaPget=(P,k)=>k.split('.').reduce((o,x)=>o?.[x],P); const iaPset=(P,k,v)=>{ const ks=k.split('.'); let o=P; for(const x of ks.slice(0,-1)){ o[x]=o[x]||{}; o=o[x]; } o[ks.at(-1)]=v; };
 function ctrlIaRegras(){
   // uma linha só por padrão — a CTRL fica como sempre foi; "ver regras" abre o cartão completo (CEO 02/12/26)
@@ -6481,9 +6484,9 @@ function iaOffsetAtac(cod,P){ let h=2166136261; for(const ch of cod+'|001'){ h^=
 /* --- decisão automática (CEO 02/12/26: "não gostei de eu escolher; quero que você escolha se mantemos o preço BF ou se subimos
    ou descemos — checa venda, folga, saldo, markup"). A regra já sai com a decisão de saída da BF; a IA dá a palavra final dentro
    das travas; o CEO só confirma ou altera. IA_VERSAO marca a geração da regra (pareceres antigos ganham o botão de refazer). --- */
-const IA_VERSAO=3;
+const IA_VERSAO=4;   // 4 = folga oficial do Hub + tarja de desconto do Google (CEO 08/12/26)
 function ctrlIaParams(g){ const R=CTRL_IA.regras[g];
-  return {teto:.20, piso_mc:.30, folga_min:1, folga_max:5, folga_atac_min:3, folga_atac_max:8, acima:{}, fracao_alta:.70, abrupto:.10, cob_colar:12, manter:.20, suspeita:.60, ...(R?.params||{}),
+  return {teto:.20, piso_mc:.30, folga_min:1, folga_max:5, folga_atac_min:3, folga_atac_max:8, acima:{}, fracao_alta:.70, abrupto:.10, cob_colar:12, manter:.20, suspeita:.60, cob_baixa:2, tarja_min:10, tarja_dias:21, ...(R?.params||{}),
     bf_saida:{lift_min:.30, qtd_min:5, folga_min:3, folga_curta:1, mk_rel_min:.80, ...(R?.params?.bf_saida||{})}}; }
 function iaSaidaBf(P, f, base){
   const bf=f?.hist?.bf; if(!bf||bf.ativo||!(bf.preco>0)) return base;
@@ -6610,11 +6613,11 @@ function ctrlIaPergunta(f, reg, pr){
   return `CONTEXTO: CTRL Online da BestBattery, ${new Date().toLocaleDateString('pt-BR')}. O analista selecionou este produto e pediu a inteligência.\n${regras}\n\n`+
     `PRODUTO ${f.cod} (${f.descricao||''}). Preço padrão à vista: ${n(f.padrao)}${f.na_bf?` (na loja hoje com desconto BF: ${n(f.hoje)})`:''}. Atacado (001): ${n(f.atac)}. ML: ${n(f.ml)}. Custo ${n(f.custo)}.\n`+
     `BGT à vista: ${f.bgt?n(f.bgt):(f.bgt_fora_desde?`FORA DO AR desde ${f.bgt_fora_desde} (o concorrente ficou sem o produto; último preço visto ${n(f.bgt_ultimo)}, NÃO usar como referência)`:'sem rastreio')}${f.bgt_data?` (lida em ${f.bgt_data})`:''}; há 30 dias era ${n(f.bgt30)} (${f.bgt&&f.bgt30?p(f.bgt/f.bgt30-1):'—'}). BGT atacado: ${n(f.bgt_b2b)} (há 30 dias ${n(f.bgt30_b2b)}).\n`+
-    `Estoque útil ${f.estoque} un (+${f.transito} em trânsito), giro ${f.giro.toFixed(1)} un/mês, cobertura ${Math.min(f.cob,99).toFixed(1)} meses. Views 28d ${f.views28}, conversão ${f.conv!=null?f.conv.toFixed(1)+'%':'—'}. `+
+    `Estoque útil ${f.estoque} un (+${f.transito} em trânsito). ${ctrlIaFolgaHubTxt(f)} Views 28d ${f.views28}, conversão ${f.conv!=null?f.conv.toFixed(1)+'%':'—'}. `+
     `Lucro total (3 canais) última semana ${n(f.lucro_s1)}, 30d ${n(f.lucro_30)}. MC 002 vs ritmo anual: s1 ${f.mc_idx_s1!=null?f.mc_idx_s1.toFixed(0)+'%':'—'} · 30d ${f.mc_idx_30!=null?f.mc_idx_30.toFixed(0)+'%':'—'}. Ads 30d ${n(f.ads30)}. Geração ${f.geracao||'—'}, curva ${f.classe||'—'}. Markup hoje ${f.mk_site?(+f.mk_site).toFixed(2):'—'} (alvo da CTRL ${f.alvo_mk?(+f.alvo_mk).toFixed(2):'—'}).\n`+
     (ctrlIaHistTexto(f)?ctrlIaHistTexto(f)+'\n':'')+(ctrlIaFamOn(f.grupo)&&(st.famPai?.[f.cod]||[]).length?`FAMÍLIA: este produto é o PAI de ${st.famPai[f.cod].join(', ')} — os filhos recebem o mesmo tipo de mudança (mesmo %); decida pensando na família inteira.\n`:'')+
     `PROPOSTA DA REGRA: site à vista ${n(pr.site)} (${f.hoje?p(pr.site/f.hoje-1):'—'} vs hoje, ${f.bgt?p(pr.site/f.bgt-1):'—'} vs BGT) — '${reg.regra}': ${reg.motivo}. Atacado ${n(pr.atac)} (${pr.motivo_atac}).${CTRL_IA.teste[f.cod]?` Produto no GRUPO DE TESTE ${CTRL_IA.teste[f.cod].grupo_teste}.`:''}\n\n`+
-    `Você conhece os dados completos deste produto (histórico de preços, vendas mensais, fase, trânsito, ações anteriores). O SEU PREÇO É A RECOMENDAÇÃO FINAL que vai para o CEO (ele só confirma ou altera): decida você se o produto fica no preço da BF, sobe ou desce. ${f.na_bf?'O produto AINDA está com o desconto da BF na loja: o preço que você der vira o preço CHEIO (padrão) e a BF continua descontando por cima até a saída da BF. ':f.hist?.bf&&!f.hist.bf.ativo?'A proposta já aplicou a decisão de saída da BF (venda × grupo, folga, saldo, MC e markup); concorde se estiver certa ou ajuste com motivo forte nos dados. ':''}Travas que o seu preço precisa respeitar, senão o sistema descarta e fica a proposta: MC do site acima do piso, no máximo o teto por degrau sobre o preço de hoje${CTRL_IA.regras[f.grupo]?.params?.classes?', dentro dos limites da curva frente à BGT':''} e atacado abaixo do site. Alta da BGT não é motivo para passar do preço final deles: o espaço para subir é a distância entre o nosso preço de hoje e o preço NOVO deles; se já estamos perto, não suba (o sistema corta). ${ctrlIaFolgaTxt(f)}Se o produto acabou de sair do desconto, compare com o preço da semana passada, não só com o de hoje — 'manter' hoje já é uma alta para o cliente. Manter o preço da BF faz sentido quando vendeu claramente mais que o grupo, tem estoque sobrando e a margem aguenta; nesse caso comece o MOTIVO com 'manter o preço da BF'. Se o produto está em grupo de teste, só mude com motivo forte.`+
+    `Você conhece os dados completos deste produto (histórico de preços, vendas mensais, fase, trânsito, ações anteriores). O SEU PREÇO É A RECOMENDAÇÃO FINAL que vai para o CEO (ele só confirma ou altera): decida você se o produto fica no preço da BF, sobe ou desce. ${f.na_bf?'O produto AINDA está com o desconto da BF na loja: o preço que você der vira o preço CHEIO (padrão) e a BF continua descontando por cima até a saída da BF. ':f.hist?.bf&&!f.hist.bf.ativo?'A proposta já aplicou a decisão de saída da BF (venda × grupo, folga, saldo, MC e markup); concorde se estiver certa ou ajuste com motivo forte nos dados. ':''}Travas que o seu preço precisa respeitar, senão o sistema descarta e fica a proposta: MC do site acima do piso, no máximo o teto por degrau sobre o preço de hoje${CTRL_IA.regras[f.grupo]?.params?.classes?', dentro dos limites da curva frente à BGT':''} e atacado abaixo do site. Alta da BGT não é motivo para passar do preço final deles: o espaço para subir é a distância entre o nosso preço de hoje e o preço NOVO deles; se já estamos perto, não suba (o sistema corta). ${ctrlIaTarjaTxt(f, CTRL_IA.teste[f.cod]?.grupo_teste)}${ctrlIaFolgaTxt(f)}Se o produto acabou de sair do desconto, compare com o preço da semana passada, não só com o de hoje — 'manter' hoje já é uma alta para o cliente. Manter o preço da BF faz sentido quando vendeu claramente mais que o grupo, tem estoque sobrando e a margem aguenta; nesse caso comece o MOTIVO com 'manter o preço da BF'. Se o produto está em grupo de teste, só mude com motivo forte.`+
     `Responda EXATAMENTE neste formato, 5 linhas:\nVEREDITO: concordo | ajustar | não mexer\nSITE: <preço à vista em R$>\nATACADO: <preço em R$>\nMOTIVO: <até 2 frases, com números>\nRISCO: <1 frase: o que vigiar>`;
 }
 function ctrlIaParse(t){
@@ -6639,7 +6642,8 @@ function ctrlIaHistMonta(precos, vendas, grupoDia, custo){
   const nd=(a,b)=>Math.round((new Date(b+'T12:00:00Z')-new Date(a+'T12:00:00Z'))/864e5)+1;
   const soma=(M,a,b)=>{ let s=0; for(let d=a; d<=b; d=add(d,1)) s+=M[d]||0; return s; };
   const jan=(a,b)=>{ if(b>vmax) b=vmax; if(b<a) return null; const n=nd(a,b), q=soma(V,a,b), g=soma(G,a,b); return {ini:a, fim:b, preco:med(P.filter(x=>x.d>=a&&x.d<=b).map(x=>x.p)), qtd:q, un_dia:q/n, g_qtd:g, g_un_dia:g/n}; };
-  const out={vmax, hoje_preco:P[P.length-1].p, hoje_data:P[P.length-1].d, semana:jan(add(vmax,-6), vmax), pre:null, bf:null};
+  const mud=[]; P.forEach((x,i)=>{ if(!i||Math.abs(x.p-P[i-1].p)>0.05) mud.push({d:x.d, p:x.p}); });   // 🏷️ preço do site: 1º ponto + cada troca (regra da tarja do Google, CEO 08/12/26)
+  const out={vmax, hoje_preco:P[P.length-1].p, hoje_data:P[P.length-1].d, mud, semana:jan(add(vmax,-6), vmax), pre:null, bf:null};
   if(add(IA_BF_INI,60)<out.hoje_data) return out;   // BF já longe: só a última semana
   const pre=jan(add(IA_BF_INI,-28), add(IA_BF_INI,-1)); out.pre=pre;
   if(pre&&pre.preco){
@@ -6690,6 +6694,56 @@ function ctrlIaFolgaTxt(f){   // a folga DESTE produto, para a IA (CEO 02/12/26:
   const P=ctrlIaParams(f.grupo), r9=p=>iaR90(p,P), o1=iaOffset(f.cod,P), o2=iaOffsetAtac(f.cod,P), n=v=>rf2.format(v);
   return `Preço NOVO abaixo da BGT nunca fica colado nela: a folga deste produto é R$ ${o1} no site${f.bgt>0?' (abaixo da BGT, no máximo '+n(r9(f.bgt-o1))+')':''} e R$ ${o2} no atacado${f.bgt_b2b>0?' (no máximo '+n(r9(f.bgt_b2b-o2))+')':''}; o sistema leva para a folga o preço que ficar mais perto que isso. `;
 }
+/* --- FOLGA DE ESTOQUE OFICIAL (CEO 08/12/26, caso BB11-LE043): a IA recalculou a folga com a venda dos últimos 30 dias (BF + estoque
+   novo + 50 un de atacado em 02/12) e achou 2,0 meses "abaixo do piso de 3"; a folga do Hub era 3,5. Vale SEMPRE a folga do Hub
+   (estoque em mãos ÷ média oficial = venda de 60 dias ÷ 2, sem lotões do atacado) e folga de 2 meses ou mais NÃO é baixa (params.cob_baixa). --- */
+function ctrlIaFolgaHubTxt(f){
+  const P=ctrlIaParams(f.grupo), cb=+P.cob_baixa||2, u=v=>(+v).toFixed(1).replace('.',',');
+  const c=!(f.estoque>0)?'sem estoque':!(f.giro>0)?'sem venda na média oficial (folga infinita)':u(Math.min(f.cob,99))+' meses';
+  return `FOLGA DE ESTOQUE OFICIAL (a do Hub): ${c} = estoque em mãos ÷ média oficial de ${u(f.giro||0)} un/mês (venda dos últimos 60 dias ÷ 2, sem os lotões do atacado). Use SEMPRE esta folga: não recalcule com a venda dos últimos 30 dias, da semana ou do mês — a BF e os pedidos grandes de distribuidor no atacado inflam o ritmo recente e derrubam a conta. Folga de ${u(cb)} meses ou mais NÃO é baixa e não é motivo para subir preço; só abaixo de ${u(cb)} meses o estoque está curto (pode subir para racionar), e abaixo de 1 mês é ruptura. O trânsito não é estoque.`;
+}
+/* --- 🏷️ TARJA DE DESCONTO DO GOOGLE (CEO 08/12/26, caso BB11-LE043: a IA subiu R$ 3 no site). O Google Shopping mostra a tarja de
+   desconto em quem baixou o preço e não subiu depois; uma subida pequena derruba a tarja e não compensa.
+   - O preço do site SUBIU nas últimas 3 semanas (params.tarja_dias) e não voltou ao menor preço do período = certamente sem tarja →
+     subida pequena (R$ 1–8) liberada.
+   - Sem alta no período (ou a alta foi desfeita, como nas baterias que voltaram ao preço da BF em 06/12) = provável tarja → o site só
+     sobe se for de pelo menos R$ 10 (params.tarja_min; 0 desliga); abaixo disso, fica no preço de hoje.
+   Descer não tem problema; o atacado não aparece no Google e fica fora; produto em teste A/B segue o teste. --- */
+function ctrlIaTarja(f){
+  const P=ctrlIaParams(f.grupo), min=+P.tarja_min||0, dias=+P.tarja_dias||21, hoje=+f.p_site, h=f.hist;
+  if(!(min>0)||!(hoje>0)) return null;
+  const n=v=>rf2.format(v), dm=s=>s==='hoje'?'hoje':s.slice(8,10)+'/'+s.slice(5,7), sem=Math.round(dias/7);
+  const ref=h?.hoje_data||new Date().toISOString().slice(0,10);
+  const lim=new Date(new Date(ref+'T12:00:00Z').getTime()-dias*864e5).toISOString().slice(0,10);
+  const r={min, dias, tem:true};
+  if(!h?.mud?.length){   // parecer sem a série de preço (rodada antiga): a saída da BF recente é alta certa; fora isso, na dúvida, provável tarja
+    const bf=h?.bf;
+    if(bf&&!bf.ativo&&bf.preco>0&&hoje>bf.preco*1.01&&String(bf.fim_preco||'')>=lim) return {...r, tem:false, porque:`o site saiu do preço da BF (${n(bf.preco)}) depois de ${dm(String(bf.fim_preco))}, subiu nas últimas ${sem} semanas`};
+    return {...r, porque:'parecer sem o histórico de preço do site; na dúvida, trato como provável tarja'};
+  }
+  let base=null; const dentro=[]; for(const x of h.mud){ if(x.d<=lim) base=x; else dentro.push(x); }
+  const serie=[...(base?[{d:lim, p:base.p}]:[]), ...dentro]; if(!serie.length||Math.abs(serie[serie.length-1].p-hoje)>0.05) serie.push({d:'hoje', p:hoje});
+  const menor=Math.min(...serie.map(x=>x.p));
+  let alta=null; for(let i=1;i<serie.length;i++) if(serie[i].p>serie[i-1].p+0.05) alta={d:serie[i].d, de:serie[i-1].p, para:serie[i].p};
+  if(hoje>menor+0.05) return {...r, tem:false, alta, porque:`o preço do site subiu ${alta?(alta.d==='hoje'?'hoje':'em '+dm(alta.d))+` (${n(alta.de)} → ${n(alta.para)})`:'no período'}, dentro das últimas ${sem} semanas`};
+  let ult=null; for(let i=1;i<h.mud.length;i++) if(h.mud[i].p>h.mud[i-1].p+0.05) ult=h.mud[i];
+  return {...r, porque:alta?`o preço do site subiu em ${dm(alta.d)}, mas voltou a ${n(menor)}`:`o preço do site não sobe há mais de ${sem} semanas${ult?` (última alta em ${dm(ult.d)})`:''}`};
+}
+function ctrlIaTarjaTrava(f, site, gt){   // subida pequena no site de produto com provável tarja: fica no preço de hoje
+  if(gt||CTRL_IA.teste?.[f.cod]||site==null||!(f.p_site>0)||!(site>f.p_site+0.005)) return {site, nota:null};
+  const t=ctrlIaTarja(f); if(!t||!t.tem) return {site, nota:null};
+  const sobe=site-f.p_site; if(sobe>=t.min-0.5) return {site, nota:null};   // R$ 0,50 de tolerância para o arredondamento em ,90
+  const n=v=>rf2.format(v);
+  return {site:+f.p_site, nota:`site: subiria ${n(sobe)} (${n(f.p_site)} → ${n(site)}), mas ${t.porque}: provável tarja de desconto no Google, e subida abaixo de R$ ${t.min} derruba a tarja e não compensa. Fica ${n(f.p_site)}`};
+}
+function ctrlIaTarjaTxt(f, gt){   // a situação da tarja DESTE produto, para a IA
+  if(gt||CTRL_IA.teste?.[f.cod]) return '';
+  const t=ctrlIaTarja(f); if(!t) return '';
+  const n=v=>rf2.format(v);
+  return t.tem
+    ?`TARJA DE DESCONTO NO GOOGLE: ${t.porque} → é provável que este produto esteja com a tarja de desconto no Google Shopping. Subida pequena derruba a tarja e não compensa: só suba o site se for de pelo menos R$ ${t.min} sobre o preço de hoje (de ${n(f.p_site)} para ${n(f.p_site+t.min)} ou mais); abaixo disso, mantenha o site, porque o sistema segura a subida pequena. Descer não tem problema; o atacado não aparece no Google e pode subir. `
+    :`TARJA DE DESCONTO NO GOOGLE: ${t.porque} → este produto NÃO está com a tarja de desconto no Google; subida pequena no site está liberada. `;
+}
 /* --- FAMÍLIA pai/filho (CEO 02/12/26: "quando baterias tiverem pais e filhos, use sempre o mesmo tipo de acréscimo, redução ou
    manutenção para todos; analise o pai e o filho recebe o mesmo tipo de mudança"). Vale para TODOS os grupos (CEO 04/12/26: baterias,
    fontes, telas e teclados — "o que mudar no preço do pai, também tem que mudar no preço dos filhos"; antes só baterias, via params.familia_pai). --- */
@@ -6706,11 +6760,20 @@ function ctrlIaFilhoProposta(itPai, fF){   // proposta do FILHO a partir da reco
   let atac=fF.atac, tipoA=`o pai mantém o atacado → o filho mantém`;
   if(fF.atac>0&&Math.abs(rA-1)>=0.002){ atac=r9(fF.atac*rA); tipoA=`o pai ${rA>1?'sobe':'desce'} o atacado ${pct(rA-1)} → o filho o mesmo %`; }
   const cap=ctrlIaCapBgt(fF, site, atac, null, {semFolgaS:ehBf});   // régua da BGT DELE: a subida para na folga abaixo dela; a descida não fica colada nela (o preço da BF dele fica como está)
-  const mot=`família (CEO 02/12/26): ${tipo}${cap.nota?' · '+cap.nota:''}`;
+  const tj=ehBf?{site:cap.site, nota:null}:ctrlIaTarjaTrava(fF, cap.site, null);   // 🏷️ a tarja do Google é de cada produto: subida pequena no filho com provável tarja fica (CEO 08/12/26)
+  let atF=cap.atac; if(tj.nota&&atF!=null&&atF>=tj.site-0.005&&fF.atac!=null&&+fF.atac<tj.site-0.005) atF=+fF.atac;
+  const mot=`família (CEO 02/12/26): ${tipo}${cap.nota?' · '+cap.nota:''}${tj.nota?' · 🏷️ '+tj.nota:''}`;
   return {reg:{regra:'segue o pai '+fP.cod, motivo:mot},
-          pr:{site:+(+cap.site).toFixed(2), atac:cap.atac!=null?+(+cap.atac).toFixed(2):null, motivo:mot, motivo_atac:tipoA, fatos:fF, versao:IA_VERSAO, pai:fP.cod}};
+          pr:{site:+(+tj.site).toFixed(2), atac:atF!=null?+(+atF).toFixed(2):null, motivo:mot, motivo_atac:tipoA, fatos:fF, versao:IA_VERSAO, pai:fP.cod}};
 }
-function ctrlIaEscolha(it){   // RECOMENDAÇÃO FINAL: a regra (já com a decisão de saída da BF); se a IA ajustou e o preço dela passa nas travas, vale o da IA
+function ctrlIaEscolha(it){   // RECOMENDAÇÃO FINAL = escolha abaixo + 🏷️ trava da tarja do Google (CEO 08/12/26): subida pequena no site de produto com provável tarja fica no preço de hoje
+  const ch=ctrlIaEscolhaBase(it), f=it.f||{};
+  const tj=ctrlIaTarjaTrava(f, ch.site, it.gt); if(!tj.nota) return ch;
+  let atac=ch.atac, nota=tj.nota;
+  if(atac!=null&&atac>=tj.site-0.005){ const a0=f.atac!=null?+f.atac:null; if(a0!=null&&a0<tj.site-0.005){ atac=a0; nota+=` · atacado fica ${rf2.format(a0)} (o site não sobe)`; } }
+  return {...ch, site:tj.site, atac, tarja:nota};
+}
+function ctrlIaEscolhaBase(it){   // a regra (já com a decisão de saída da BF); se a IA ajustou e o preço dela passa nas travas, vale o da IA
   const f=it.f||{}, pr=it.pr||{}, ia=it.ia||{}, regra={site:pr.site, atac:pr.atac, fonte:'regra'};
   if(!['ajustar','não mexer'].includes(ia.veredito)||!(ia.site>0)) return regra;
   const bfP=+(f.hist?.bf?.preco)||0, cap=ctrlIaCapBgt(f, +ia.site, ia.atac>0?+ia.atac:pr.atac, it.gt, {semFolgaS:bfP>0&&Math.abs(+ia.site-bfP)<0.02});   // régua da BGT (CEO 02/12/26): subida para na folga abaixo do preço NOVO deles; preço novo abaixo dela nunca colado (o preço da BF fica como está)
@@ -6726,7 +6789,7 @@ function ctrlIaLinhaAcao(it, email, nota){   // a ação de preço que a recomen
   return {cod:f.cod, canal:'002', preco_atual:f.p_site, preco_sugerido:+site.toFixed(2), markup_atual:f.mk_site??null, markup_alvo:f.alvo_mk??null,
     diagnostico:'🧠 IA · '+(ch.fonte==='ia'?'IA ajustou · ':'')+it.reg.regra, de_atual:f.de??null, de_sugerido:null, atac_atual:f.atac??null, atac_sugerido:mudaA?+atac.toFixed(2):null,
     ml_atual:f.ml??null, ml_sugerido:null, aprovado_por:email||'?',
-    justificativa:((ch.fonte==='ia'?`recomendação = preço da IA (a regra daria ${rf2.format(pr.site)}) | `:'')+`${it.reg.regra}: ${pr.motivo}`+(mudaA?` | atacado: ${pr.motivo_atac}`:'')+(ia.veredito?` | IA ${ia.veredito}${usaIa?' (preço da IA)':''}: ${ia.motivo||''}`:'')).slice(0,900),
+    justificativa:((ch.fonte==='ia'?`recomendação = preço da IA (a regra daria ${rf2.format(pr.site)}) | `:'')+`${it.reg.regra}: ${pr.motivo}`+(ch.tarja?` | 🏷️ ${ch.tarja}`:'')+(mudaA?` | atacado: ${pr.motivo_atac}`:'')+(ia.veredito?` | IA ${ia.veredito}${usaIa?' (preço da IA)':''}: ${ia.motivo||''}`:'')).slice(0,900),
     obs:'POR a gravar: '+(+(site/0.95).toFixed(2))+' (🧠 inteligência na CTRL'+(nota?' · '+nota:'')+(it.gt?' · teste '+it.gt:'')+(f.bgt?' · BGT '+rf2.format(f.bgt):'')+')'};
 }
 async function ctrlIaHistCarrega(itens){
@@ -7000,7 +7063,7 @@ function ctrlIaSubTr(it){
     const difIa=(ia.site&&Math.abs(ia.site-pr.site)>0.5)||(ia.atac&&pr.atac!=null&&Math.abs(ia.atac-pr.atac)>0.5);
     const mudaS=Math.abs(site-f.p_site)>0.005, mudaA=atac!=null&&f.atac!=null&&Math.abs(atac-f.atac)>0.005;
     const av=[]; if(atac!=null&&atac>=site) av.push('atacado ≥ site'); const pisoAv=/desova/.test(it.reg.regra||'')?(ctrlIaParams(f.grupo).bf_saida?.desova_mc_min??.20):0.30; if(mcS(site,f.custo)!=null&&mcS(site,f.custo)<pisoAv-0.0005) av.push(`MC site < ${(pisoAv*100).toFixed(0)}%`); if(f.padrao&&site/f.padrao-1>0.205) av.push('acima do teto de +20%'); if(f.estoque<=0) av.push('sem estoque'); if(it.m&&Math.abs((+it.m.p_site||0)-f.p_site)>0.005) av.push('preço do site mudou desde a rodada: hoje '+n(+it.m.p_site)); if(f.na_bf) av.push('🖤 ainda com BF na loja — o padrão novo vai pro cofre e a 🖤 reaplica');
-    const colRegra=`<div><b>🧠 Recomendação</b> <span class="chip" title="${esc(pr.motivo)}">${esc(/^manter preço da BF/.test(it.reg.regra||'')&&site<f.p_site-0.005?String(it.reg.regra).replace('manter preço da BF','volta ao preço da BF'):it.reg.regra)}</span>${it.gt&&!String(it.reg.regra).includes('teste')?` <span class="chip" style="color:var(--accent);border-color:var(--accent)">teste ${it.gt}</span>`:''} <span class="gr">${quando}</span>${bfLin}${ch.fonte==='ia'?`<br><span style="font-size:12px;color:var(--accent)"><b>a IA ajustou a regra</b> (a regra daria site ${n(pr.site)}${pr.atac!=null?' · atacado '+n(pr.atac):''})</span>`:ch.iaFora?`<br><span style="font-size:12px;color:var(--muted)">a IA sugeriu site ${n(ia.site)}, fora das travas (${esc(ch.iaFora)}) — fica a regra</span>`:''}${ch.capBgt?`<br><span style="font-size:12px;color:var(--warn)">📏 régua da BGT (CEO 02/12): ${esc(ch.capBgt)}</span>`:''}
+    const colRegra=`<div><b>🧠 Recomendação</b> <span class="chip" title="${esc(pr.motivo)}">${esc(/^manter preço da BF/.test(it.reg.regra||'')&&site<f.p_site-0.005?String(it.reg.regra).replace('manter preço da BF','volta ao preço da BF'):it.reg.regra)}</span>${it.gt&&!String(it.reg.regra).includes('teste')?` <span class="chip" style="color:var(--accent);border-color:var(--accent)">teste ${it.gt}</span>`:''} <span class="gr">${quando}</span>${bfLin}${ch.fonte==='ia'?`<br><span style="font-size:12px;color:var(--accent)"><b>a IA ajustou a regra</b> (a regra daria site ${n(pr.site)}${pr.atac!=null?' · atacado '+n(pr.atac):''})</span>`:ch.iaFora?`<br><span style="font-size:12px;color:var(--muted)">a IA sugeriu site ${n(ia.site)}, fora das travas (${esc(ch.iaFora)}) — fica a regra</span>`:''}${ch.capBgt?`<br><span style="font-size:12px;color:var(--warn)">📏 régua da BGT (CEO 02/12): ${esc(ch.capBgt)}</span>`:''}${ch.tarja?`<br><span style="font-size:12px;color:var(--warn)">🏷️ tarja do Google (CEO 08/12): ${esc(ch.tarja)}</span>`:''}
       <br><b>Site</b> ${n(f.p_site)} → <b style="color:${mudaS?(site>f.p_site?'var(--good)':'var(--crit)'):'var(--muted)'}">${n(site)}</b> <span class="gr">${mudaS?p(site/f.p_site-1):'sem mudança'} · ${f.bgt?'vs BGT '+p(site/f.bgt-1):'sem BGT'} · MC ${mcS(site,f.custo)!=null?pc0(mcS(site,f.custo)):'—'}</span>
       <br><span class="gr">${esc(pr.motivo)}</span>
       <br><b>Atacado</b> ${n(f.atac)} → <b style="color:${mudaA?'var(--good)':'var(--muted)'}">${n(atac)}</b> <span class="gr">${mudaA?p(atac/f.atac-1):'sem mudança'}${f.bgt_b2b&&atac?' · vs BGT '+p(atac/f.bgt_b2b-1):''}</span>
