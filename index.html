@@ -330,7 +330,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261208-113638';
+const BUILD='20261209-103205';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -1962,7 +1962,7 @@ function fluxoSvg(series,opt){
   const xs=vivas.flatMap(s=>s.pts.map(p=>p.x)), ys=vivas.flatMap(s=>s.pts.map(p=>p.y));
   const x0=Math.min(...xs),x1=Math.max(...xs),y1=Math.max(1,...ys);
   const X=v=>P.l+(x1>x0?(v-x0)/(x1-x0):0)*(W-P.l-P.r), Y=v=>H-P.b-(v/y1)*(H-P.t-P.b);
-  const kf=v=>v>=1000?('R$'+(v/1000).toFixed(1).replace('.',',')+'k'):('R$'+Math.round(v));
+  const kf=opt.fmt||(v=>v>=1000?('R$'+(v/1000).toFixed(1).replace('.',',')+'k'):('R$'+Math.round(v)));
   let g='';
   for(let i=1;i<=3;i++){ const yv=y1*i/3, y=Y(yv);
     g+=`<line x1="${P.l}" y1="${y}" x2="${W-P.r}" y2="${y}" stroke="var(--muted)" opacity=".25" stroke-dasharray="2 3"/><text x="${P.l-4}" y="${y+3}" text-anchor="end" font-size="9" fill="var(--muted)">${kf(yv)}</text>`; }
@@ -1986,7 +1986,7 @@ async function renderAdsCentral(){
   try{
     const d63=(()=>{const d=new Date(); d.setDate(d.getDate()-63); return d.toLocaleDateString('sv-SE');})();
     const ontem=(()=>{const d=new Date(); d.setDate(d.getDate()-1); return d.toLocaleDateString('sv-SE');})();
-    const [cfg,diario,alvos,ga4o,fato,fx,fxm,ata]=await Promise.all([
+    const [cfg,diario,alvos,ga4o,fato,fx,fxm,ata,mch,mcm,mcd]=await Promise.all([
       tudo('ads_campanha_cfg',{eq:[]}),
       tudo('fato_ads_campanha',{mod:q=>q.gte('data',d63).order('data',{ascending:true}).order('camp_id',{ascending:true})}),
       tudo('ads_alvos',{mod:q=>q.in('status',['proposto','autorizado','erro']).order('id',{ascending:false})}),
@@ -1994,7 +1994,11 @@ async function renderAdsCentral(){
       sb.from('fato_vendas_diaria').select('qtd_b2c').eq('data',ontem).then(r=>(r.data||[]).reduce((s,x)=>s+(+x.qtd_b2c||0),0)),
       tudo('ads_fluxo_hora',{mod:q=>q.order('data',{ascending:true}).order('hora',{ascending:true})}),
       tudo('ads_fluxo_media',{mod:q=>q.order('hora',{ascending:true}).order('camp_id',{ascending:true})}),
-      sb.from('ads_ata').select('*').order('checar_em',{ascending:true,nullsFirst:false}).then(r=>r.data||[],()=>[])]);
+      sb.from('ads_ata').select('*').order('checar_em',{ascending:true,nullsFirst:false}).then(r=>r.data||[],()=>[]),
+      // 📈 MC dos pedidos do site (ETL mc_fluxo.py, junto com a foto do Ads) — falha aqui não derruba a Central
+      tudo('mc_fluxo_hora',{mod:q=>q.order('data',{ascending:true}).order('hora',{ascending:true}).order('grupo',{ascending:true})}).catch(()=>[]),
+      tudo('mc_fluxo_media',{mod:q=>q.order('dow',{ascending:true}).order('hora',{ascending:true}).order('grupo',{ascending:true})}).catch(()=>[]),
+      tudo('mc_fluxo_dia',{mod:q=>q.gte('data',d63).order('data',{ascending:true}).order('grupo',{ascending:true})}).catch(()=>[])]);
     const hoje=new Date().toLocaleDateString('sv-SE');
     const d7=(()=>{const d=new Date(); d.setDate(d.getDate()-7); return d.toLocaleDateString('sv-SE');})();
     const d14=(()=>{const d=new Date(); d.setDate(d.getDate()-14); return d.toLocaleDateString('sv-SE');})();
@@ -2059,6 +2063,78 @@ async function renderAdsCentral(){
       {pts:serRef,cor:'var(--muted)',dash:'4 4',w:1.6,op:.8},
       {pts:serDia,cor:ROXO,w:2.4,fim:serDia.length?('R$'+nf.format(Math.round(serDia[serDia.length-1].y))):''}],
       {vlines:vls,xlabels:[0,7,14,21,27].map(i=>({x:i,t:(datas[i]||'').slice(8,10)+'/'+(datas[i]||'').slice(5,7)}))});
+    /* ---- 📈 MC e 🎯 ROAS MC dos pedidos do site (pedido do CEO 09/12/26: o MESMO gráfico do Fluxo, abaixo dele,
+       seguindo o grupo e o hoje/ontem do Fluxo). MC = Lucro Bruto da BASE BBDI na hora do PEDIDO (VTEX); pedido ainda
+       não faturado = estimado pelo custo/impostos do produto (ETL bb_hub/etl/mc_fluxo.py). ROAS = MC ÷ ADS do grupo. ---- */
+    const VERDE='#0d9488', AZUL='#3b82f6';
+    const gMc=afG;   // TODOS · BNOT · FONTES · LCD · TECL · CAM · OUTROS — a tabela já vem com a linha TODOS pronta
+    const mcAtuIso=(mch||[]).reduce((m,r)=>r.atualizado_em>m?r.atualizado_em:m,'');
+    const mcAtu=mcAtuIso?new Date(mcAtuIso).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'';
+    const mcFotoBrt=mcAtuIso?new Date(mcAtuIso).toLocaleString('sv-SE',{timeZone:'America/Sao_Paulo'}):'';
+    const mcFotoDia=mcFotoBrt.slice(0,10), mcFotoH=mcFotoBrt?+mcFotoBrt.slice(11,13):-1;
+    const hMaxMc=!mcFotoDia?-1:(diaVis<mcFotoDia?23:(diaVis===mcFotoDia?mcFotoH:-1));
+    const mcHoras={}; let mcEstVis=0;
+    (mch||[]).forEach(r=>{ if(r.grupo===gMc&&r.data===diaVis){ mcHoras[r.hora]=(mcHoras[r.hora]||0)+(+r.mc||0); mcEstVis+=+r.mc_est||0; } });
+    let accMc=0; const serMcHoje=[];
+    for(let h=0;h<=hMaxMc;h++){ accMc+=mcHoras[h]||0; serMcHoje.push({x:h,y:accMc,lbl:h+'h — MC R$ '+nf.format(Math.round(accMc))+' acumulado '+(afD==='ontem'?'ontem':'hoje')}); }
+    const mcMedH={}; (mcm||[]).forEach(r=>{ if(r.dow===dowRef&&r.grupo===gMc) mcMedH[r.hora]=(mcMedH[r.hora]||0)+(+r.mc_medio||0); });
+    let accMcM=0; const serMcMed=[];
+    for(let h=0;h<24;h++){ accMcM+=mcMedH[h]||0; serMcMed.push({x:h,y:accMcM,lbl:h+'h — média das '+DOWNOME+' (90d): MC R$ '+nf.format(Math.round(accMcM))}); }
+    const mcMedAgora=hMaxMc>=0?(serMcMed[Math.min(hMaxMc,23)]||{}).y||0:0;
+    const pctMc=(hMaxMc>=0&&mcMedAgora>0)?(accMc/mcMedAgora-1)*100:null;
+    const chipMc=pctMc==null?'':` — <b style="color:${pctMc>=-10?'var(--good)':'var(--crit)'}">${pctMc>=0?'+':''}${nf.format(Math.round(pctMc))}%</b> vs ${DOWNOME} na mesma hora`;
+    const semMc=!(mch||[]).length&&!(mcd||[]).length;
+    const svgMcA=semMc?fluxoSvg([]):fluxoSvg([
+      {pts:serMcMed,cor:'var(--muted)',dash:'4 4',w:1.6,op:.8},
+      {pts:serMcHoje,cor:VERDE,w:2.4,fim:hMaxMc>=0?('R$'+nf.format(Math.round(accMc))):''}],
+      {xlabels:[{x:0,t:'0h'},{x:6,t:'6h'},{x:12,t:'12h'},{x:18,t:'18h'},{x:23,t:'23h'}]});
+    const mcPorData={}, mcEstData={}, mcFatData={};
+    (mcd||[]).forEach(r=>{ if(r.grupo===gMc){ mcPorData[r.data]=+r.mc||0; mcEstData[r.data]=+r.mc_est||0; mcFatData[r.data]=+r.mc_fat||0; } });
+    const fdm=d=>d.slice(8,10)+'/'+d.slice(5,7);
+    const serMcDia=datas.map((d,i)=>({x:i,y:mcPorData[d]||0,lbl:fdm(d)+' — MC R$ '+nf.format(Math.round(mcPorData[d]||0))+((mcEstData[d]||0)>=1?' (R$ '+nf.format(Math.round(mcEstData[d]))+' ainda estimado, sem nota)':'')}));
+    const mesmoDiaAnt=(d,fn)=>{ const wd=new Date(d+'T12:00:00').getDay();   // mesmos dias-da-semana nas 4 semanas anteriores (= tracejado do Fluxo)
+      for(let k=29;k<=56;k++){ const p=new Date(); p.setDate(p.getDate()-k); if(p.getDay()===wd) fn(p.toLocaleDateString('sv-SE')); } };
+    const serMcRef=datas.map((d,i)=>{ let s=0,n=0; mesmoDiaAnt(d,ps=>{ if(mcPorData[ps]!=null){ s+=mcPorData[ps]; n++; } });
+      return {x:i,y:n?s/n:0,lbl:fdm(d)+' — média sem. anteriores: MC R$ '+nf.format(Math.round(n?s/n:0))}; });
+    const svgMcB=semMc?fluxoSvg([]):fluxoSvg([
+      {pts:serMcRef,cor:'var(--muted)',dash:'4 4',w:1.6,op:.8},
+      {pts:serMcDia,cor:VERDE,w:2.4,fim:serMcDia.length?('R$'+nf.format(Math.round(serMcDia[serMcDia.length-1].y))):''}],
+      {vlines:vls,xlabels:[0,7,14,21,27].map(i=>({x:i,t:fdm(datas[i]||'0000-00-00')}))});
+    // ROAS hora a hora: MC acumulado ÷ ADS acumulado; começa quando o ADS médio do dia passa de 8% (madrugada = divisão por quase zero)
+    const fmtR=v=>nf1.format(v);
+    const adsMedTot=(serMed[23]||{}).y||0;
+    let hIniR=0; while(hIniR<23 && ((serMed[hIniR]||{}).y||0)<adsMedTot*0.08) hIniR++;
+    const hFimR=Math.min(hMax,hMaxMc);
+    const serRoasHoje=[], serRoasMed=[];
+    for(let h=hIniR;h<24;h++){
+      const aM=(serMed[h]||{}).y||0, mM=(serMcMed[h]||{}).y||0;
+      if(aM>0) serRoasMed.push({x:h,y:mM/aM,lbl:h+'h — média das '+DOWNOME+' (90d): ROAS '+fmtR(mM/aM)});
+      if(h<=hFimR){ const a=(serHoje[h]||{}).y||0, m=(serMcHoje[h]||{}).y||0;
+        if(a>0) serRoasHoje.push({x:h,y:m/a,lbl:h+'h — ROAS '+fmtR(m/a)+' (MC R$ '+nf.format(Math.round(m))+' ÷ ADS R$ '+nf.format(Math.round(a))+')'}); }
+    }
+    const rAgora=serRoasHoje.length?serRoasHoje[serRoasHoje.length-1]:null;
+    const rMedAgora=rAgora?(serRoasMed.find(p=>p.x===rAgora.x)||{}).y:null;
+    const chipR=(rAgora&&rMedAgora)?` — <b style="color:${rAgora.y>=rMedAgora*0.9?'var(--good)':'var(--crit)'}">${fmtR(rAgora.y)}</b> × ${fmtR(rMedAgora)} das ${DOWNOME} na mesma hora`:'';
+    const svgRA=semMc?fluxoSvg([]):fluxoSvg([
+      {pts:serRoasMed,cor:'var(--muted)',dash:'4 4',w:1.6,op:.8},
+      {pts:serRoasHoje,cor:AZUL,w:2.4,fim:rAgora?fmtR(rAgora.y):''}],
+      {fmt:fmtR,xlabels:[{x:hIniR,t:hIniR+'h'},...[12,18,23].filter(x=>x>=hIniR+3).map(x=>({x,t:x+'h'}))]});
+    const serRoasDia=datas.map((d,i)=>{ const a=porData[d]||0, m=mcPorData[d]||0;
+      return a>0?{x:i,y:m/a,lbl:fdm(d)+' — ROAS '+fmtR(m/a)+' (MC R$ '+nf.format(Math.round(m))+' ÷ ADS R$ '+nf.format(Math.round(a))+')'}:null; }).filter(Boolean);
+    const serRoasRef=datas.map((d,i)=>{ let sm=0,sa=0; mesmoDiaAnt(d,ps=>{ if(porData[ps]!=null&&mcPorData[ps]!=null){ sm+=mcPorData[ps]; sa+=porData[ps]; } });
+      return sa>0?{x:i,y:sm/sa,lbl:fdm(d)+' — mesmo dia nas sem. anteriores: ROAS '+fmtR(sm/sa)}:null; }).filter(Boolean);
+    const svgRB=semMc?fluxoSvg([]):fluxoSvg([
+      {pts:serRoasRef,cor:'var(--muted)',dash:'4 4',w:1.6,op:.8},
+      {pts:serRoasDia,cor:AZUL,w:2.4,fim:serRoasDia.length?fmtR(serRoasDia[serRoasDia.length-1].y):''}],
+      {fmt:fmtR,vlines:vls,xlabels:[0,7,14,21,27].map(i=>({x:i,t:fdm(datas[i]||'0000-00-00')}))});
+    // conferência com o Tableau: mês até ontem, FATURADO (BASE BBDI, unidade 002) × ADS do grupo
+    const mesIni=hoje.slice(0,8)+'01';
+    let mcFatMes=0, mcPedMes=0, adsMes=0;
+    Object.entries(mcFatData).forEach(([d,v])=>{ if(d>=mesIni&&d<hoje) mcFatMes+=v; });
+    Object.entries(mcPorData).forEach(([d,v])=>{ if(d>=mesIni&&d<hoje) mcPedMes+=v; });
+    Object.entries(porData).forEach(([d,v])=>{ if(d>=mesIni&&d<hoje) adsMes+=v; });
+    const ateOntem=mesIni<hoje?`01 a ${fdm(ontem)}`:'';
+    const grpTxt=afG!=='TODOS'?' · '+afG:'';
     /* ---- 🎯 índice de abertura (ref = setembro pré-quebra) ---- */
     const REF_INI='2026-09-01', REF_FIM='2026-09-27';
     const refStats={};
@@ -2255,6 +2331,28 @@ async function renderAdsCentral(){
           <div><div class="gr" style="font-size:11.5px;margin-bottom:2px"><b>DIA A DIA${afG!=='TODOS'?' · '+afG:''}, 4 semanas</b> (roxo) × média do mesmo dia-da-semana nas 4 semanas anteriores (tracejado)</div>${svgB}</div>
         </div>
         <p class="gr" style="margin:6px 0 0;font-size:11px">Hora no fuso da conta (Brasília); o custo intradiário do Google Ads pode atrasar alguns minutos. O 🔄 pede uma foto nova — o executor busca no Ads em até 2 min.</p>
+      </div>
+      <div class="tablecard" style="padding:12px 16px;margin-bottom:12px">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px">
+          <b>📈 MC dos pedidos do site</b>
+          <span class="gr" style="font-size:11.5px">${mcAtu?('foto da VTEX às '+mcAtu):'sem foto ainda'} · segue o grupo e o hoje/ontem do Fluxo</span>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px">
+          <div><div class="gr" style="font-size:11.5px;margin-bottom:2px"><b>${afD==='ontem'?'ONTEM':'HOJE'}${grpTxt}, hora a hora</b> (acumulado, verde) × média das ${DOWNOME} em 90d (tracejado)${chipMc}</div>${svgMcA}</div>
+          <div><div class="gr" style="font-size:11.5px;margin-bottom:2px"><b>DIA A DIA${grpTxt}, 4 semanas</b> (verde) × média do mesmo dia-da-semana nas 4 semanas anteriores (tracejado)</div>${svgMcB}</div>
+        </div>
+        <p class="gr" style="margin:6px 0 0;font-size:11px">MC = lucro bruto da BASE BBDI 2020 (receita − impostos − CMV) de cada pedido do site, na hora em que o cliente comprou — assim o domingo não zera e o MC cai no mesmo dia e hora do investimento. Pedido já faturado: número oficial da BASE. Ainda sem nota (hoje, ontem à noite, fim de semana): estimado pelo custo e impostos do produto nos últimos 60 dias (conferido em 616 pedidos: +0,4%)${mcEstVis>=1?` — ${afD==='ontem'?'ontem':'hoje'}: R$ ${nf.format(Math.round(mcEstVis))} ainda estimado`:''}. Cancelado ou aguardando pagamento não entra.${ateOntem?` <b>Mês (${ateOntem})${grpTxt}:</b> MC faturado R$ ${nf.format(Math.round(mcFatMes))} (o número do Tableau, unidade 002) · MC dos pedidos do site R$ ${nf.format(Math.round(mcPedMes))}.`:''}</p>
+      </div>
+      <div class="tablecard" style="padding:12px 16px;margin-bottom:12px">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px">
+          <b>🎯 ROAS MC</b>
+          <span class="gr" style="font-size:11.5px">MC dos pedidos ÷ investimento ADS · segue o grupo e o hoje/ontem do Fluxo</span>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px">
+          <div><div class="gr" style="font-size:11.5px;margin-bottom:2px"><b>${afD==='ontem'?'ONTEM':'HOJE'}${grpTxt}, hora a hora</b> (MC acumulado ÷ ADS acumulado, azul) × média das ${DOWNOME} em 90d (tracejado)${chipR}</div>${svgRA}</div>
+          <div><div class="gr" style="font-size:11.5px;margin-bottom:2px"><b>DIA A DIA${grpTxt}, 4 semanas</b> (MC do dia ÷ ADS do dia, azul) × mesmos dias-da-semana nas 4 semanas anteriores (tracejado)</div>${svgRB}</div>
+        </div>
+        <p class="gr" style="margin:6px 0 0;font-size:11px">O hora a hora começa às ${hIniR}h (antes disso o ADS do dia ainda é quase zero e a divisão não diz nada). ADS do grupo pelos nomes das campanhas, igual ao Fluxo.${ateOntem&&adsMes>0?` <b>Mês (${ateOntem})${grpTxt}:</b> ROAS faturado ${fmtR(mcFatMes/adsMes)} (MC faturado R$ ${nf.format(Math.round(mcFatMes))}, o mesmo do Tableau, ÷ ADS R$ ${nf.format(Math.round(adsMes))} das campanhas do grupo; o Tableau rateia o ADS por produto, então o ROAS dele pode diferir) · ROAS dos pedidos do site ${fmtR(mcPedMes/adsMes)}.`:''} Régua do HUB para ROAS MC: abaixo de 3 vermelho · 3 a 5 laranja · 5 ou mais verde.</p>
       </div>
       ${idx.length?`<div class="tablecard" style="margin-bottom:12px">
         <div style="padding:11px 14px 2px"><b>🎯 Índice de abertura</b> <span class="gr" style="font-size:11.5px">onde reinvestir primeiro — potencial de setembro × qualidade atual × share de impressão perdido · referência: 01-27/09 (pré-quebra)</span></div>
