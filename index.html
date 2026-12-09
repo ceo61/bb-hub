@@ -330,7 +330,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261209-103205';
+const BUILD='20261209-111621';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -4753,7 +4753,7 @@ async function renderSugestoes(){
   await carregaFamilia();   // 👨‍👦 pai/filho (CEO 05/11/26) — ex. BB11-DE080 → DE080-H
   await ctrlIaCarrega();    // 🧠 regras por grupo, grupos de teste, rodadas, BGT de 30 dias atrás (CEO 01/12/26)
   const {out,medConv}=montaSugestoes();
-  ctrlIaFunil(ocultosMov,out);   // 🧠 rodada decidida = revisado (volta com +200 views — CEO 04/12/26); pendente = no painel; gatilho 🔔 traz de volta antes
+  ctrlIaFunil(ocultosMov,out,revp);   // 🧠 avaliado = ⏳ até +200 views (CEO 04/12/26); antes só por FATO NOVO 🔔 — o mesmo motivo não volta (CEO 09/12/26)
   if(st.sgClasseAuto===undefined){
     st.sgClasse={1:'A',2:'B',3:'C',4:'D'}[new Date().getDay()]??null;
     st.sgClasseAuto=true;
@@ -6367,7 +6367,7 @@ clique: abrir na CTRL (extrato semanal)</title></circle>`; }
    ✅ Confirmar (vira ação de preço — mesmo fluxo do "Aprovar selecionados") · ✏️ Alterar (abre o extrato com o preço
    proposto nas caixas) · ✖ Descartar. Nada muda na loja sem passar pela fila de revisão da CTRL.
    Tabelas: ctrl_ia_regras (grupo → regras/params), ctrl_ia_teste (cod → grupo de teste A/B), ctrl_ia_runs (rodadas). */
-const CTRL_IA = {regras:{}, teste:{}, runs:{}, bgt30:{}, bgt30data:null, bgtRef:{}, ult:{}, gatilho:{}, itens:{}, hist:{}, ok:false, painel:[], rodando:false};
+const CTRL_IA = {regras:{}, teste:{}, runs:{}, bgt30:{}, bgt30data:null, bgtRef:{}, ult:{}, gatilho:{}, itens:{}, hist:{}, visto:{}, mov:{}, espera:new Set(), ok:false, painel:[], rodando:false};
 // dia útil anterior: volta 1 dia e pula sábado/domingo (segunda → sexta) — régua do gatilho 🔔 (CEO 03/12/26)
 const prevBizDay=s=>{ const d=new Date(s+'T12:00:00'); do{ d.setDate(d.getDate()-1); }while(d.getDay()===0||d.getDay()===6); return d.toISOString().slice(0,10); };
 async function ctrlIaCarrega(){
@@ -6377,6 +6377,8 @@ async function ctrlIaCarrega(){
     CTRL_IA.teste={}; (await tudo('ctrl_ia_teste',{eq:[]})).forEach(r=>CTRL_IA.teste[r.cod]=r);
     CTRL_IA.runs={}; (await tudo('ctrl_ia_runs',{eq:[],mod:q=>q.gte('criado_em',new Date(Date.now()-30*864e5).toISOString()).order('criado_em',{ascending:false})}))
       .forEach(r=>{ if(!CTRL_IA.runs[r.cod]) CTRL_IA.runs[r.cod]=r; });
+    // 👁 o que estava na tela na última avaliação de cada produto (CEO 09/12/26, caso BB11-DE111) — o gatilho 🔔 compara com isto
+    CTRL_IA.visto={}; (await tudo('ctrl_visto_ultimo',{eq:[]}).catch(()=>[])).forEach(r=>CTRL_IA.visto[r.cod]=r);
     // BGT de referência = leitura de ~30 dias atrás (um dia inteiro da fato_concorrencia; tenta D-30…D-34)
     if(!CTRL_IA.bgt30data){
       for(let k=30;k<=34&&!CTRL_IA.bgt30data;k++){
@@ -6410,16 +6412,21 @@ function ctrlIaBadge(cod){
   if(t) h+=` <span class="chip" style="border-color:var(--accent);color:var(--accent);font-weight:700;padding:1px 6px" title="grupo de TESTE da regra (acima da BGT): ${pA!=null?'+'+(pA*100).toFixed(0)+'%':'—'} sobre a BGT · definido ${new Date(t.definido_em).toLocaleDateString('pt-BR')}">teste ${esc(t.grupo_teste)}</span>`;
   if(r){ const ia=r.ia||{}, dc={pendente:'var(--warn)',confirmado:'var(--good)',alterado:'var(--accent)',descartado:'var(--muted)'}[r.decisao]||'var(--muted)';
     h+=` <span class="chip" style="padding:1px 6px;color:${dc};border-color:${dc}" title="última rodada da inteligência: ${new Date(r.criado_em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})} · regra ${esc(r.regra||'')} · IA ${esc(ia.veredito||'—')} · ${esc(r.decisao)}">🧠 ${new Date(r.criado_em).toLocaleDateString('pt-BR').slice(0,5)} · ${esc(r.decisao)}</span>`; }
-  if(CTRL_IA.gatilho[cod]) h+=` <span class="chip" style="padding:1px 6px;color:var(--crit);border-color:var(--crit);font-weight:700" title="voltou à fila antes dos 7 dias — gatilhos: BGT compara HOJE com o dia útil anterior (segunda ↔ sexta; sáb/dom fora); folga e MC comparam com a última rodada da inteligência${CTRL_IA.runs[cod]?' ('+new Date(CTRL_IA.runs[cod].criado_em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+')':''}">🔔 rever: ${esc(CTRL_IA.gatilho[cod])}</span>`;
+  if(CTRL_IA.gatilho[cod]){ const v=CTRL_IA.visto[cod], dh=d=>new Date(d).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+    const ref=v?`na última avaliação (${dh(v.visto_em)}${v.autor&&!/backfill/.test(v.autor)?' · '+esc(String(v.autor).split('@')[0]):''})`:(CTRL_IA.runs[cod]?`na última rodada da inteligência (${dh(CTRL_IA.runs[cod].criado_em)})`:'na última avaliação');
+    h+=` <span class="chip" style="padding:1px 6px;color:var(--crit);border-color:var(--crit);font-weight:700" title="voltou antes das +200 views por um FATO NOVO — mudou depois do que estava na tela ${ref}; o mesmo motivo não traz de volta (CEO 09/12/26). BGT: mudou ≥ 2% hoje × o dia útil anterior (segunda ↔ sexta) e também × a BGT vista · folga: cruzou 1 mês · MC s1/30d: caiu abaixo de 100% e estava acima quando foi visto">🔔 rever: ${esc(CTRL_IA.gatilho[cod])}</span>`; }
   return `<span data-iab="${esc(cod)}">${h}</span>`;
 }
 function ctrlIaBadgeAtualiza(cod){ const el=document.querySelector(`[data-iab="${CSS.escape(cod)}"]`); if(el) el.outerHTML=ctrlIaBadge(cod); }   // chip da linha acompanha rodada/decisão sem recarregar (CEO 02/12/26)
-/* --- funil (CEO 02/12/26; 04/12/26: só +200 views, sem espera de dias): produto rodado pela inteligência sai do 🎯 como um revisado (view revisao_pendente)
-   e volta ANTES se um gatilho disparar: BGT mudou ≥ 2% (ou saiu/voltou) HOJE vs o dia útil anterior (segunda ↔ sexta — CEO 03/12/26);
-   folga cruzou 1 mês (faixa crítica, params.cob_critica — CEO 08/12/26; antes 0,5) ou MC s1/30d caiu de ≥100% para <100% desde a rodada.
-   Rodada ainda 'pendente' (sem decisão) fica fora do 🎯 e aparece no painel 🧠 para decidir. --- */
-function ctrlIaGatilho(m, r){
-  const f0=r?.proposta?.fatos; if(!f0) return null; const f=ctrlIaFatos(m); const out=[];
+/* --- funil (CEO 02/12/26; 04/12/26: só +200 views, sem espera de dias; 09/12/26: "já visto"): produto AVALIADO (decidiu o parecer,
+   ✓ revisado, ação de preço) vai para ⏳ Aguardando até juntar +200 views (view revisao_pendente). Antes disso só volta para
+   🎯 Para avaliar por um FATO NOVO — algo que mudou depois do que estava na tela na avaliação (tabela ctrl_visto, que o banco
+   grava a cada avaliação): BGT mudou ≥ 2% HOJE × o dia útil anterior (segunda ↔ sexta — CEO 03/12/26) E também × a BGT vista;
+   folga cruzou 1 mês (params.cob_critica — CEO 08/12/26); MC s1/30d caiu abaixo de 100% e estava ≥ 100% quando foi visto.
+   O MESMO motivo não traz de volta (CEO 09/12/26, caso BB11-DE111) — nem parecer novo: rodada feita em produto ⏳ fica debaixo
+   dele no ⏳ Aguardando, sem voltar para 🎯. Sem registro do visto (avaliação antiga), compara com a última rodada. --- */
+function ctrlIaGatilho(m, r, v){
+  const f0=v||r?.proposta?.fatos; if(!f0) return null; const f=ctrlIaFatos(m); const out=[];
   const pct=v=>(v>0?'+':'')+(v*100).toFixed(0)+'%', d2=v=>Math.min(v,99).toFixed(2).replace('.',','), dm=d=>d?new Date(d+'T12:00:00').toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'}):'—';
   // BGT (CEO 03/12/26): compara o dia da leitura ATUAL com o DIA ÚTIL ANTERIOR — segunda ↔ sexta,
   // sáb/dom fora (não mexemos preço no fim de semana). NUNCA com a data da rodada: queda de
@@ -6427,38 +6434,69 @@ function ctrlIaGatilho(m, r){
   // coleta = sem comparação (não inventa referência mais antiga).
   const baseD=f.bgt_data||new Date().toISOString().slice(0,10);
   const refD=prevBizDay(baseD), refMp=CTRL_IA.bgtRef[refD];
-  if(refMp){ const b0=refMp[m.cod]||null;
+  // … e (CEO 09/12/26) a BGT de hoje tem de ser outra (≥ 2%, ou sair/voltar do ar) que a que estava na tela na última avaliação
+  const vb=v?(+v.bgt||null):null, bgtNova=!v||(vb==null)!==(!f.bgt)||(vb!=null&&f.bgt&&Math.abs(f.bgt/vb-1)>=0.02);
+  if(refMp&&bgtNova){ const b0=refMp[m.cod]||null;
     if(b0&&f.bgt){ const v=f.bgt/b0-1; if(Math.abs(v)>=0.02) out.push(`BGT ${rf2.format(b0)}→${rf2.format(f.bgt)} (${pct(v)} vs ${dm(refD)})`); }
     else if(b0&&!f.bgt) out.push(`BGT saiu do ar (${dm(refD)} estava ${rf2.format(b0)})`);
     else if(!b0&&f.bgt) out.push(`BGT voltou: ${rf2.format(f.bgt)} (sem leitura em ${dm(refD)})`);
   }
   const crG=+ctrlIaParams(f.grupo).cob_critica||1;   // folga cruzou a faixa crítica (CEO 08/12/26: < 1 mês; antes o gatilho era 0,5)
-  if(f0.cob!=null&&f.cob!=null&&((f0.cob<crG)!==(f.cob<crG))) out.push(`folga ${d2(f0.cob)}→${d2(f.cob)} mês (${f0.estoque??'—'}→${f.estoque} un)`);
-  for(const [k,lb] of [['mc_idx_s1','MC s1'],['mc_idx_30','MC 30d']]){ const a=f0[k], b=f[k]; if(a!=null&&b!=null&&a>=100&&b<100) out.push(`${lb} ${a.toFixed(0)}%→${b.toFixed(0)}%`); }
+  const c0=f0.cob!=null?+f0.cob:null;
+  if(c0!=null&&f.cob!=null&&((c0<crG)!==(f.cob<crG))) out.push(`folga ${d2(c0)}→${d2(f.cob)} mês (${f0.estoque!=null?Math.round(+f0.estoque):'—'}→${f.estoque} un)`);
+  for(const [k,lb] of [['mc_idx_s1','MC s1'],['mc_idx_30','MC 30d']]){ const a=f0[k]!=null?+f0[k]:null, b=f[k]; if(a!=null&&b!=null&&a>=100&&b<100) out.push(`${lb} ${a.toFixed(0)}%→${b.toFixed(0)}%`); }
   return out.length?out.join(' · '):null;
 }
-function ctrlIaFunil(ocultosMov, out){
-  // (CEO 02/12/26) parecer ESPERANDO decisão = trabalho: o produto fica na lista normal (🎯 Para avaliar) com o parecer
-  // logo abaixo dele. Decidido (confirmar/alterar/descartar) = revisado: ⏳ até +200 views (CEO 04/12/26), salvo gatilho 🔔.
+function ctrlIaFunil(ocultosMov, out, revp){
+  // (CEO 02/12/26) parecer ESPERANDO decisão = trabalho: o produto fica na lista normal (🎯 Para avaliar) com o parecer logo abaixo.
+  // Decidido (confirmar/alterar/descartar) = revisado: ⏳ até +200 views (CEO 04/12/26), salvo FATO NOVO 🔔 (CEO 09/12/26: vale o visto).
+  // ⏳ manda: parecer feito depois da avaliação NÃO traz o produto de volta para 🎯 — fica debaixo dele no ⏳ Aguardando.
   CTRL_IA.out=out; CTRL_IA.mapa={}; out.forEach(m=>CTRL_IA.mapa[m.cod]=m);   // 👨‍👦 linhas da CTRL por código (o parecer do pai deriva os filhos)
-  CTRL_IA.gatilho={};
+  CTRL_IA.gatilho={}; CTRL_IA.espera=new Set(); CTRL_IA.mov={}; (revp||[]).forEach(x=>CTRL_IA.mov[x.cod]=x);
   for(const k of Object.keys(CTRL_IA.itens)){ if(CTRL_IA.itens[k].decisao) delete CTRL_IA.itens[k]; }   // decididos saem no recarregar (o chip 🧠 fica na linha)
   const velhas=[];
-  for(const m of out){ const r=CTRL_IA.runs[m.cod]; if(!r) continue;
-    if(r.decisao==='pendente'){
-      if((Date.now()-new Date(r.criado_em).getTime())>=7*864e5||!r.proposta?.fatos) continue;
-      if(Math.abs((+m.p_site||0)-(+r.proposta.fatos.p_site||0))>0.005){ velhas.push(r); r.decisao='alterado'; continue; }   // preço mudou depois da rodada: superada
-      delete ocultosMov[m.cod];
-      const vivo=CTRL_IA.itens[m.cod]; if(!vivo||(vivo.estado==='pronto'&&vivo.runId!==r.id)) CTRL_IA.itens[m.cod]=ctrlIaItemDeRun(r, m);
-      continue; }
-    if(!ocultosMov[m.cod]) continue;
-    // ✓ de HOJE cala o gatilho (CEO 03/12/26): o analista acabou de avaliar com os dados do dia —
-    // marcar revisado e o produto voltar na hora pelo mesmo alerta era um loop. Só volta por
-    // gatilho a partir do dia seguinte (quando a BGT de amanhã é comparada com a de hoje).
-    if(new Date(ocultosMov[m.cod].mov_em).toDateString()===new Date().toDateString()) continue;
-    const g=ctrlIaGatilho(m, r); if(g){ delete ocultosMov[m.cod]; CTRL_IA.gatilho[m.cod]=g; }
+  for(const m of out){ const r=CTRL_IA.runs[m.cod], esp=ocultosMov[m.cod], mv=CTRL_IA.mov[m.cod];
+    // parecer esperando decisão vale se tem < 7 dias, o preço não mudou e foi feito DEPOIS da última avaliação do produto
+    let pend=false;
+    if(r?.decisao==='pendente'&&r.proposta?.fatos&&(Date.now()-new Date(r.criado_em).getTime())<7*864e5){
+      if(Math.abs((+m.p_site||0)-(+r.proposta.fatos.p_site||0))>0.005){ velhas.push(r); r.decisao='alterado'; }   // preço mudou depois da rodada: superada
+      else pend=!mv||new Date(r.criado_em)>new Date(mv.mov_em);
+    }
+    if(esp){
+      // ✓ de HOJE cala o gatilho (CEO 03/12/26); com o visto gravado, o mesmo motivo também não volta amanhã (CEO 09/12/26)
+      const g=new Date(esp.mov_em).toDateString()===new Date().toDateString()?null:ctrlIaGatilho(m, r, CTRL_IA.visto[m.cod]);
+      if(g){ delete ocultosMov[m.cod]; CTRL_IA.gatilho[m.cod]=g; } else CTRL_IA.espera.add(m.cod);
+    }
+    if(pend){ const vivo=CTRL_IA.itens[m.cod]; if(!vivo||(vivo.estado==='pronto'&&vivo.runId!==r.id)) CTRL_IA.itens[m.cod]=ctrlIaItemDeRun(r, m); }
   }
   if(velhas.length) sb.from('ctrl_ia_runs').update({decisao:'alterado', decidido_em:new Date().toISOString()}).in('id',velhas.map(r=>r.id)).then(()=>{},()=>{});
+}
+// 👁 estado no BANCO na hora de rodar (CEO 09/12/26): a tela pode estar aberta desde cedo e outra pessoa pode ter avaliado ou rodado
+// o produto depois. esp = avaliado, sem +200 views e sem fato novo; outro = já tem parecer novo de outra pessoa (não duplica).
+async function ctrlIaFresco(cods, out){
+  const res={esp:[], outro:[]}; if(!cods.length) return res;
+  const mapa={}; (out||CTRL_IA.out||[]).forEach(m=>mapa[m.cod]=m);
+  const dh=d=>new Date(d).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+  try{
+    const R={}, M={}, V={}, desde=new Date(Date.now()-30*864e5).toISOString();
+    for(let i=0;i<cods.length;i+=60){ const ch=cods.slice(i,i+60);
+      const [a,b,c]=await Promise.all([
+        sb.from('ctrl_ia_runs').select('id,cod,decisao,criado_em,autor,proposta').in('cod',ch).gte('criado_em',desde).order('criado_em',{ascending:false}).limit(1000),
+        sb.from('revisao_pendente').select('cod,mov_em,views_desde').in('cod',ch),
+        sb.from('ctrl_visto_ultimo').select('*').in('cod',ch)]);
+      if(a.error||b.error) throw new Error((a.error||b.error).message);
+      (a.data||[]).forEach(r=>{ if(!R[r.cod]) R[r.cod]=r; }); (b.data||[]).forEach(r=>M[r.cod]=r); (c.data||[]).forEach(r=>V[r.cod]=r);
+    }
+    for(const c of cods){ const m=mapa[c]; if(!m) continue; const r=R[c], mv=M[c];
+      if(r&&r.decisao==='pendente'&&CTRL_IA.runs[c]?.id!==r.id&&(!mv||new Date(r.criado_em)>new Date(mv.mov_em))){
+        res.outro.push({cod:c, txt:`parecer novo de ${String(r.autor||'?').split('@')[0]} (${dh(r.criado_em)})`}); continue; }
+      if(mv&&(+mv.views_desde||0)<200){
+        const g=new Date(mv.mov_em).toDateString()===new Date().toDateString()?null:ctrlIaGatilho(m, r||CTRL_IA.runs[c], V[c]);
+        if(!g) res.esp.push({cod:c, txt:`avaliado em ${dh(mv.mov_em)} · ${+mv.views_desde||0}/200 views`});
+      }
+    }
+  }catch(e){ console.warn('ctrlIaFresco:', e); res.erro=String(e.message||e); }
+  return res;
 }
 function ctrlIaForaDoAr(cod){ const u=CTRL_IA.ult[cod]; if(!u||!u.cc_avista||st.ccMap?.[cod]) return ''; const d=new Date(u.data+'T12:00:00'), dias=Math.round((Date.now()-d)/864e5);
   return `<br><span class="gr" style="color:var(--muted)" title="a BGT não rastreia este produto desde ${d.toLocaleDateString('pt-BR')} (${dias} dias): o concorrente ficou sem ele — o último preço visto foi ${rf2.format(u.cc_avista)}, mas NÃO vale como referência">BGT fora do ar desde ${d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})} <s>${rf2.format(u.cc_avista)}</s></span>`; }
@@ -6473,7 +6511,7 @@ function ctrlIaBgtDelta(cod){
    Lista = o que está na tabela com os filtros de agora (grupo, curva, busca, visão), menos quem já tem parecer esperando decisão,
    está rodando ou foi decidido agora. Pede confirmação com a contagem; acima de IA_LISTA_MAX pede para filtrar. --- */
 const IA_LISTA_MAX=100;
-function ctrlIaListaToda(){ return (st.extLista||[]).filter(c=>!CTRL_IA.itens[c]&&!(p=>p&&CTRL_IA.itens[p])(ctrlIaPaiDe(c))); }   // 👨‍👦 filho cujo pai já tem parecer fica de fora (o pai decide)
+function ctrlIaListaToda(){ return (st.extLista||[]).filter(c=>!CTRL_IA.itens[c]&&!CTRL_IA.espera?.has(c)&&!(p=>p&&CTRL_IA.itens[p])(ctrlIaPaiDe(c))); }   // ⏳ avaliado sem fato novo fica de fora (CEO 09/12/26)   // 👨‍👦 filho cujo pai já tem parecer fica de fora (o pai decide)
 function ctrlZeroBtn(n){   // 📦 botão "ocultar estoque 0" da CTRL (CEO 02/12/26): liga/desliga e mostra quantos estão (ou ficariam) fora
   const b=document.getElementById('sgZero'); if(!b) return;
   const on=!!st.sgSemZero, k=n||0;
@@ -6543,7 +6581,7 @@ function ctrlIaRegrasCompleto(){
       <ol style="margin:4px 0 0 18px;padding:0;line-height:1.45">${linhas.map(l=>`<li>${esc(l)}</li>`).join('')}</ol>
       ${chips?`<div style="margin-top:6px;display:flex;gap:4px;flex-wrap:wrap" title="números que o motor usa — a IA lê o texto acima">${chips}</div>`:''}
       ${P.classes?`<div class="gr" style="margin-top:6px">Limites por curva ABC vs BGT: ${['A','B','C','D'].filter(c=>P.classes[c]).map(c=>`<span class="abcchip abc-${c}" style="margin-left:0">${c}</span> <b>−${(P.classes[c].abaixo*100).toFixed(0)}% … +${(P.classes[c].acima*100).toFixed(0)}%</b>`).join(' &nbsp; ')} <span title="o motor corta a proposta nesses limites; acima do teto da classe ele propõe BAIXAR, e isso só vai com o seu OK">ⓘ</span></div>`:''}
-      <div class="gr" style="margin-top:6px">Controle de "já visto": produto rodado e decidido sai de 🎯 Para avaliar e vai para ⏳ Aguardando até juntar +200 views (igual ao ✓ revisado — sem espera mínima de dias); volta antes, com chip 🔔, se a BGT mudar ≥ 2% ou sair/voltar do ar, a folga cruzar 1 mês (entrar ou sair da faixa crítica) ou a MC (s1/30d) cair abaixo de 100%. Rodada sem decisão fica em 🎯 Para avaliar, com o parecer numa linha logo abaixo do produto, até você confirmar, alterar ou descartar.</div></div>`;
+      <div class="gr" style="margin-top:6px">Controle de "já visto" (CEO 09/12/26): produto avaliado — parecer decidido, ✓ revisado ou ação de preço — sai de 🎯 Para avaliar e vai para ⏳ Aguardando até juntar +200 views. Antes disso o MESMO motivo não o traz de volta: só um fato NOVO, que mudou depois do que estava na tela na avaliação (o banco guarda esses números a cada avaliação), com chip 🔔 — BGT mudou ≥ 2% hoje × o dia útil anterior e também × a BGT vista (ou saiu/voltou do ar), a folga cruzou 1 mês, ou a MC (s1/30d) caiu abaixo de 100% e estava acima quando foi visto. Parecer novo também não traz de volta: rodada em produto ⏳ fica debaixo dele no ⏳ Aguardando. Rodada sem decisão, em produto que não está no ⏳, fica em 🎯 Para avaliar com o parecer logo abaixo, até você confirmar, alterar ou descartar.</div></div>`;
   }
   const ed=document.getElementById('sgIaEd'); if(ed) ed.onclick=()=>ctrlIaEditaRegras(g);
 }
@@ -6985,13 +7023,29 @@ async function ctrlIaFamiliaExtrato(cod, m, av, at, email, just){   // pai mudou
 async function ctrlIaRodar(out, lista){
   if(CTRL_IA.rodando) return;
   let cods=lista||[...(st.sgSel||[])];
-  if(!lista&&!cods.length){   // nada marcado = lista inteira da tela (CEO 02/12/26)
+  const tudoLista=!lista&&!cods.length;
+  if(tudoLista){   // nada marcado = lista inteira da tela (CEO 02/12/26)
     cods=ctrlIaListaToda();
-    if(!cods.length){ alert('Nada a rodar: os produtos desta lista já têm parecer esperando decisão (ou a lista está vazia).'); return; }
+    if(!cods.length){ alert('Nada a rodar: os produtos desta lista já têm parecer esperando decisão ou já foram avaliados e aguardam +200 views (⏳) — ou a lista está vazia.'); return; }
     if(cods.length>IA_LISTA_MAX){ alert(`A lista tem ${cods.length} produtos sem parecer — acima do limite de ${IA_LISTA_MAX} por rodada.\nFiltre por grupo e curva (ex.: LCD + curva C) ou marque no ✓ os que quer rodar.`); return; }
-    const VERN={avaliar:'🎯 Para avaliar', aguardando:'⏳ Aguardando', tudo:'👁 Tudo'};
-    const filtros=[st.sgG?'grupo '+st.sgG:'todos os grupos', st.sgClasse?'curva '+st.sgClasse:'todas as curvas', st.sgQ?'busca "'+st.sgQ+'"':'', st.sgAB?'🔁 em teste A/B':VERN[st.sgVer||'avaliar']].filter(Boolean).join(' · ');
-    if(!confirm(`Nada marcado no ✓: rodar a inteligência em TODOS os ${cods.length} produtos da lista?\n(${filtros})\n\nLeva uns ${Math.max(1,Math.round(cods.length*20/3/60))} min. Quem já tem parecer esperando decisão fica de fora.`)) return;
+  }
+  // 👁 checagem no BANCO antes de rodar (CEO 09/12/26, caso BB11-DE111): já avaliado, sem +200 views e sem fato novo não volta;
+  // parecer novo de outra pessoa (depois que esta tela abriu) também fica de fora — não duplica
+  { const famC=c=>ctrlIaPaiDe(c)||c;   // 👨‍👦 o filho segue o pai: a checagem é no pai
+    const fr=await ctrlIaFresco([...new Set(cods.map(famC))], out), lst=L=>L.slice(0,12).map(x=>`• ${x.cod} — ${x.txt}`).join('\n')+(L.length>12?`\n… e mais ${L.length-12}`:'');
+    const fora=new Set(fr.outro.map(x=>x.cod));
+    if(fr.esp.length){
+      if(tudoLista) fr.esp.forEach(x=>fora.add(x.cod));
+      else if(!confirm(`${fr.esp.length} produto(s) já foram avaliados e ainda não juntaram 200 views — nada de novo desde a avaliação (CEO 09/12/26):\n${lst(fr.esp)}\n\nOK = rodar também nesses (o parecer fica no ⏳ Aguardando — não volta para 🎯)\nCancelar = pular esses e rodar só os outros`)) fr.esp.forEach(x=>fora.add(x.cod));
+    }
+    if(fr.outro.length&&!tudoLista) alert(`${fr.outro.length} produto(s) ficam de fora: já têm parecer novo, feito depois que esta tela abriu (recarregue a lista para ver):\n${lst(fr.outro)}`);
+    if(fora.size) cods=cods.filter(c=>!fora.has(c)&&!fora.has(famC(c)));
+    if(!cods.length){ if(tudoLista) alert(`Nada a rodar: ${fora.size} produto(s) desta lista já foram avaliados (sem fato novo nem +200 views) ou já têm parecer novo de outra pessoa.`); return; }
+    if(tudoLista){
+      const VERN={avaliar:'🎯 Para avaliar', aguardando:'⏳ Aguardando', tudo:'👁 Tudo'};
+      const filtros=[st.sgG?'grupo '+st.sgG:'todos os grupos', st.sgClasse?'curva '+st.sgClasse:'todas as curvas', st.sgQ?'busca "'+st.sgQ+'"':'', st.sgAB?'🔁 em teste A/B':VERN[st.sgVer||'avaliar']].filter(Boolean).join(' · ');
+      if(!confirm(`Nada marcado no ✓: rodar a inteligência em TODOS os ${cods.length} produtos da lista?\n(${filtros})\n\nLeva uns ${Math.max(1,Math.round(cods.length*20/3/60))} min. Quem já tem parecer esperando decisão fica de fora${fora.size?`; ${fora.size} já avaliado(s) sem fato novo ou com parecer novo de outra pessoa também (CEO 09/12/26)`:''}.`)) return;
+    }
   }
   const mapa={}; out.forEach(m=>mapa[m.cod]=m);
   // família (CEO 02/12/26): o filho não roda a IA — o pai decide e o filho recebe o mesmo tipo de mudança; marcou só o filho → roda o pai
@@ -7153,6 +7207,11 @@ function ctrlIaSubTr(it){
 }
 async function ctrlIaDecide(it, decisao, acaoId){ it.decisao=decisao; it.acaoId=acaoId||null;
   if(it.runId){ try{ await sb.from('ctrl_ia_runs').update({decisao, acao_preco_id:acaoId||null, decidido_em:new Date().toISOString()}).eq('id',it.runId); }catch(e){} }
+  // 👁 grava o que estava na tela nesta avaliação (CEO 09/12/26): o 🔔 só traz o produto de volta por fato novo
+  if(['confirmado','alterado','descartado'].includes(decisao)){
+    try{ await sb.rpc('ctrl_visto_registra',{p_cods:[it.cod], p_origem:'IA '+decisao}); }catch(e){}
+    const m=it.m||CTRL_IA.mapa?.[it.cod]; if(m){ const f=ctrlIaFatos(m); CTRL_IA.visto[it.cod]={cod:it.cod, visto_em:new Date().toISOString(), origem:'IA '+decisao, autor:st.email||null, bgt:f.bgt, bgt_data:f.bgt_data, estoque:f.estoque, giro:f.giro, cob:f.cob, mc_idx_s1:f.mc_idx_s1, mc_idx_30:f.mc_idx_30}; }
+  }
   const r0=CTRL_IA.runs[it.cod];
   if(r0&&(!it.runId||r0.id===it.runId)) Object.assign(r0,{decisao, acao_preco_id:acaoId||null});
   else if(it.runId) CTRL_IA.runs[it.cod]={id:it.runId, cod:it.cod, criado_em:it.quando||new Date().toISOString(), decisao, acao_preco_id:acaoId||null, regra:it.reg?.regra, ia:it.ia, proposta:it.pr};
