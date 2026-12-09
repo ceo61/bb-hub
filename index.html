@@ -330,7 +330,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261209-143541';
+const BUILD='20261209-145533';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -6559,7 +6559,7 @@ function ctrlIaN(){
 }
 const IA_PARAMS=[['teto','teto por degrau','% máximo de subida sobre o preço de partida numa revisão',100],['folga_min','folga site mín. (R$)','site abaixo da BGT: quantos reais no mínimo abaixo dela',1],['folga_max','folga site máx. (R$)','site abaixo da BGT: quantos reais no máximo abaixo dela (a folga é fixa por produto, dentro desta faixa; CEO 02/12/26: R$ 1 a 5)',1],['folga_atac_min','folga atacado mín. (R$)','atacado abaixo da BGT de atacado: quantos reais no mínimo abaixo dela',1],['folga_atac_max','folga atacado máx. (R$)','atacado abaixo da BGT de atacado: quantos reais no máximo abaixo dela (fixa por produto e independente da do site; CEO 02/12/26: R$ 3 a 8)',1],
   ['acima.A','grupo A (% s/ BGT)','alvo do grupo de teste A acima da BGT',100],['acima.B','grupo B (% s/ BGT)','alvo do grupo de teste B acima da BGT',100],['fracao_alta','fração da alta (%)','quanto da alta abrupta da BGT acompanhamos',100],['abrupto','alta abrupta a partir de (%)','variação da BGT em 30 dias que conta como abrupta',100],
-  ['piso_mc','piso de MC site (%)','margem mínima no site; abaixo disso a regra não desce',100],['cob_colar','cobertura p/ ficar abaixo (meses)','a partir desta cobertura fica sempre abaixo da BGT',1],['manter','manter a partir de (% s/ BGT)','padrão já este tanto acima da BGT: fica',100],['classes.A.abaixo','classe A · máx. abaixo da BGT (%)','curva A: a proposta nunca fica mais que isto abaixo da BGT',100],['classes.A.acima','classe A · máx. acima da BGT (%)','curva A: acima disto sobre a BGT a regra propõe baixar (decisão humana)',100],
+  ['piso_mc','piso de MC site (%)','margem mínima no site; abaixo disso a regra não desce',100],['piso_mc_atac','piso de MC atacado (%)','margem mínima no atacado (BBDI: CF R$ 8 + CV 15% + custo × 1,0); baixar o atacado abaixo disso pede o seu OK (CEO 09/12/26)',100],['cob_colar','cobertura p/ ficar abaixo (meses)','a partir desta cobertura fica sempre abaixo da BGT',1],['manter','manter a partir de (% s/ BGT)','padrão já este tanto acima da BGT: fica',100],['classes.A.abaixo','classe A · máx. abaixo da BGT (%)','curva A: a proposta nunca fica mais que isto abaixo da BGT',100],['classes.A.acima','classe A · máx. acima da BGT (%)','curva A: acima disto sobre a BGT a regra propõe baixar (decisão humana)',100],
   ['classes.B.abaixo','classe B · máx. abaixo (%)','curva B: limite abaixo da BGT',100],['classes.B.acima','classe B · máx. acima (%)','curva B: limite acima da BGT',100],
   ['classes.C.abaixo','classe C · máx. abaixo (%)','curva C: limite abaixo da BGT',100],['classes.C.acima','classe C · máx. acima (%)','curva C: limite acima da BGT',100],
   ['classes.D.abaixo','classe D · máx. abaixo (%)','curva D: limite abaixo da BGT',100],['classes.D.acima','classe D · máx. acima (%)','curva D: limite acima da BGT',100],
@@ -6610,7 +6610,7 @@ function ctrlIaRegrasCompleto(){
       ${chips?`<div style="margin-top:6px;display:flex;gap:4px;flex-wrap:wrap" title="números que o motor usa — a IA lê o texto acima">${chips}</div>`:''}
       ${P.classes?`<div class="gr" style="margin-top:6px">Limites por curva ABC vs BGT: ${['A','B','C','D'].filter(c=>P.classes[c]).map(c=>`<span class="abcchip abc-${c}" style="margin-left:0">${c}</span> <b>−${(P.classes[c].abaixo*100).toFixed(0)}% … +${(P.classes[c].acima*100).toFixed(0)}%</b>`).join(' &nbsp; ')} <span title="o motor corta a proposta nesses limites; acima do teto da classe ele propõe BAIXAR, e isso só vai com o seu OK">ⓘ</span></div>`:''}
       <div class="gr" style="margin-top:6px">Controle de "já visto" (CEO 09/12/26): produto avaliado — parecer decidido, ✓ revisado ou ação de preço — sai de 🎯 Para avaliar e vai para ⏳ Aguardando até juntar +200 views. Antes disso o MESMO motivo não o traz de volta: só um fato NOVO, que mudou depois do que estava na tela na avaliação (o banco guarda esses números a cada avaliação), com chip 🔔 — BGT mudou ≥ 2% hoje × o dia útil anterior e também × a BGT vista (ou saiu/voltou do ar), a folga cruzou 1 mês, ou a MC (s1/30d) caiu abaixo de 100% e estava acima quando foi visto. Parecer novo também não traz de volta: rodada em produto ⏳ fica debaixo dele no ⏳ Aguardando. Rodada sem decisão, em produto que não está no ⏳, fica em 🎯 Para avaliar com o parecer logo abaixo, até você confirmar, alterar ou descartar.</div>
-      <div class="gr" style="margin-top:6px">Piso de MC do site (CEO 09/12/26): subir o preço nunca é barrado pela margem, mesmo que ainda fique abaixo do piso. Baixar e ficar abaixo do piso não é descartado: a recomendação vem com ⚠ "PODEMOS BAIXAR, MAS vai abaixo da regra — aprova?" e só vai com o seu OK (no ✅ e nas aprovações em lote).</div></div>`;
+      <div class="gr" style="margin-top:6px">Piso de MC (CEO 09/12/26): 30% no site e 20% no atacado (atacado = BBDI: CF R$ 8 + CV 15% + custo). Subir o preço nunca é barrado pela margem, mesmo que ainda fique abaixo do piso. Baixar e ficar abaixo do piso não é descartado: a recomendação vem com ⚠ "PODEMOS BAIXAR, MAS vai abaixo da regra — aprova?" e só vai com o seu OK (no ✅ e nas aprovações em lote).</div></div>`;
   }
   const ed=document.getElementById('sgIaEd'); if(ed) ed.onclick=()=>ctrlIaEditaRegras(g);
 }
@@ -6646,6 +6646,8 @@ function iaPrecoPiso(custo,P){   // menor preço ,90 do site com MC no piso — 
   const pp=(1.3*(+custo||0)+15)/(0.85-P.piso_mc); let v=Math.ceil(pp-0.9-1e-9)+0.9;
   const lim=P?.centena_evitar??2; if(lim>=0&&v>=100&&Math.floor(v)%100<=lim) v=Math.floor(v/100)*100+lim+1.9;
   return +v.toFixed(2); }
+function iaPrecoPisoAtac(custo,P){   // menor preço do atacado (BBDI, real inteiro) com MC no piso do atacado — modelo BB Group do canal 001: CF R$ 8 + CV 15% + custo × 1,0
+  return Math.ceil(((+custo||0)+8)/(0.85-(P.piso_mc_atac??0.20))-1e-9); }
 function iaOffset(cod,P){ let h=2166136261; for(const ch of cod){ h^=ch.charCodeAt(0); h=Math.imul(h,16777619)>>>0; } const mn=Math.max(0,Math.round(P?.folga_min??1)), mx=Math.max(mn+1,Math.round(P?.folga_max??5)); return mn+(h%(mx-mn)); }
 function iaOffsetAtac(cod,P){ let h=2166136261; for(const ch of cod+'|001'){ h^=ch.charCodeAt(0); h=Math.imul(h,16777619)>>>0; } const mn=Math.max(0,Math.round(P?.folga_atac_min??3)), mx=Math.max(mn+1,Math.round(P?.folga_atac_max??8)); return mn+(h%(mx-mn)); }   // atacado (CEO 02/12/26): R$ 3–8 abaixo da BGT de atacado — fixa por produto e independente da do site, para não dar na cara que copiamos o preço deles
 /* --- decisão (CEO 02/12/26: "quero que você escolha — checa venda, folga, saldo, markup"): a regra sai com a proposta; a IA dá
@@ -6653,7 +6655,7 @@ function iaOffsetAtac(cod,P){ let h=2166136261; for(const ch of cod+'|001'){ h^=
    do produto (× ele mesmo × o grupo). IA_VERSAO marca a geração da regra (pareceres antigos ganham o botão de refazer). --- */
 const IA_VERSAO=6;   // 4 = folga oficial do Hub + tarja do Google; 5 = escala da folga (≥ 2 normal · 1–2 atenção · < 1 crítica); 6 = BF fora — vida nova: desempenho do produto × ele mesmo × o grupo (CEO 08/12/26)
 function ctrlIaParams(g){ const R=CTRL_IA.regras[g];
-  return {teto:.20, piso_mc:.30, folga_min:1, folga_max:5, folga_atac_min:3, folga_atac_max:8, acima:{}, fracao_alta:.70, abrupto:.10, cob_colar:12, manter:.20, suspeita:.60, cob_atencao:2, cob_critica:1, tarja_min:10, tarja_dias:21, ...(R?.params||{})}; }
+  return {teto:.20, piso_mc:.30, piso_mc_atac:.20, folga_min:1, folga_max:5, folga_atac_min:3, folga_atac_max:8, acima:{}, fracao_alta:.70, abrupto:.10, cob_colar:12, manter:.20, suspeita:.60, cob_atencao:2, cob_critica:1, tarja_min:10, tarja_dias:21, ...(R?.params||{})}; }
 function ctrlIaTravaIa(f, site, atac){   // o preço da IA só vira recomendação se passar nestas travas
   // o piso de MC não descarta mais (CEO 09/12/26): subir nunca é barrado pela margem; baixar abaixo do piso vale com o alerta ⚠ (ctrlIaAbaixoRegra)
   const P=ctrlIaParams(f.grupo), r9=p=>iaR90(p,P), mc=x=>(0.85*x-1.3*(f.custo||0)-15)/x, partida=+f.padrao||+f.p_site;
@@ -6673,33 +6675,39 @@ function ctrlIaTravaIa(f, site, atac){   // o preço da IA só vira recomendaç�
    BAIXAR, MAS vai abaixo da regra? Aprova? É uma forma de não matar burramente a estratégia."
    - subir ou manter o site nunca é barrado pela MC, mesmo que ainda fique abaixo do piso;
    - baixar o site para MC abaixo do piso não é descartado: a recomendação vale com o alerta ⚠ e só vai com o OK explícito — o
-     ✅ Confirmar e as aprovações em lote perguntam; o aplicador por fora deixa de fora sem --abaixo-regra. Vale para a IA e para a regra. --- */
-function ctrlIaAbaixoRegra(f, site){   // baixa o site para MC abaixo do piso? → {mc, mc_hoje, piso, preco_piso}; subir, manter ou ficar no piso → null
-  const c=+f?.custo||0, hoje=+f?.p_site||0;
-  if(!(c>0)||!(site>0)||!(hoje>0)||site>=hoje-0.005) return null;   // sobe ou mantém: a margem não cai
-  const P=ctrlIaParams(f.grupo), mc=x=>(0.85*x-1.3*c-15)/x;
-  if(mc(site)>=P.piso_mc-0.001) return null;   // baixa, mas fica no piso ou acima
-  return {mc:+mc(site).toFixed(4), mc_hoje:+mc(hoje).toFixed(4), piso:P.piso_mc, preco_piso:iaPrecoPiso(c,P)};
+     ✅ Confirmar e as aprovações em lote perguntam; o aplicador por fora deixa de fora sem --abaixo-regra. Vale para a IA e para a regra.
+   - ATACADO, mesma lógica (CEO 09/12/26: "pode ser 20% no atacado, sim"): piso params.piso_mc_atac = 20% pelo modelo BB Group do canal
+     001 (BBDI): MC = (0,85 × preço − custo − 8) ÷ preço. Subir ou manter o atacado nunca é barrado; baixar abaixo de 20% = alerta + OK. --- */
+const iaMcSite=(x,c)=>(0.85*x-1.3*c-15)/x, iaMcAtac=(x,c)=>(0.85*x-c-8)/x;   // site 002: CF R$ 15 + CV 15% + custo × 1,3 · atacado 001 (BBDI): CF R$ 8 + CV 15% + custo × 1,0
+function ctrlIaAbaixoRegra(f, site, atac){   // baixa o site ou o atacado para MC abaixo do piso? → {site?, atac?}; subir, manter ou ficar no piso → null
+  const c=+f?.custo||0; if(!(c>0)) return null;
+  const P=ctrlIaParams(f.grupo), hoje=+f?.p_site||0, a0=f?.atac!=null?+f.atac:0, r={};
+  if(site>0&&hoje>0&&site<hoje-0.005&&iaMcSite(site,c)<P.piso_mc-0.001)
+    r.site={de:hoje, para:+site, mc:+iaMcSite(site,c).toFixed(4), mc_hoje:+iaMcSite(hoje,c).toFixed(4), piso:P.piso_mc, preco_piso:iaPrecoPiso(c,P)};
+  if(atac>0&&a0>0&&atac<a0-0.005&&iaMcAtac(atac,c)<P.piso_mc_atac-0.001)
+    r.atac={de:a0, para:+atac, mc:+iaMcAtac(atac,c).toFixed(4), mc_hoje:+iaMcAtac(a0,c).toFixed(4), piso:P.piso_mc_atac, preco_piso:iaPrecoPisoAtac(c,P)};
+  return r.site||r.atac?r:null;
 }
-function ctrlIaAbaixoTxt(a){ const pc=v=>(v*100).toFixed(1).replace('.',',')+'%';   // 1 casa: 29,7% não vira "30% abaixo do piso de 30%"
-  return `MC do site ${pc(a.mc_hoje)} → ${pc(a.mc)}, abaixo do piso de ${(a.piso*100).toFixed(0)}% (o piso fica em ${rf2.format(a.preco_piso)})`; }
-function ctrlIaAbaixoFam(it){   // quem da família (o pai e os filhos que vão junto) baixa o site para MC abaixo do piso
+function ctrlIaAbaixoTxt(a){ const pc=v=>(v*100).toFixed(1).replace('.',',')+'%', n=v=>rf2.format(v);   // 1 casa: 29,7% não vira "30% abaixo do piso de 30%"
+  return [['site',a.site],['atacado',a.atac]].filter(x=>x[1]).map(([rot,x])=>`${rot} ${n(x.de)} → ${n(x.para)}: MC ${pc(x.mc_hoje)} → ${pc(x.mc)}, abaixo do piso de ${(x.piso*100).toFixed(0)}% (o piso fica em ${n(x.preco_piso)})`).join(' · '); }
+function ctrlIaAbaixoFam(it){   // quem da família (o pai e os filhos que vão junto) baixa o site ou o atacado para MC abaixo do piso
   return [it, ...ctrlIaFilhosVao(it).map(x=>x.it)].map(x=>({it:x, ch:ctrlIaEscolha(x)})).filter(x=>x.ch.abaixoRegra);
 }
 function ctrlIaAbaixoPergunta(its, lote){   // ⚠ "PODEMOS BAIXAR, MAS vai abaixo da regra? Aprova?" — devolve os pais que ficam de fora (Cancelar); vazio = aprovado. lote = aprovação em lote (Cancelar tira só esses)
   const L=its.filter(it=>it&&it.estado==='pronto'&&!it.decisao&&it.pr).map(it=>({it, fam:ctrlIaAbaixoFam(it)})).filter(x=>x.fam.length);
   if(!L.length) return new Set();
-  const n=v=>rf2.format(v), lin=L.flatMap(x=>x.fam.map(y=>`• ${y.it.cod}${y.it.cod!==x.it.cod?' (filho de '+x.it.cod+')':''}: site ${n(y.it.f.p_site)} → ${n(y.ch.site)} · ${ctrlIaAbaixoTxt(y.ch.abaixoRegra)}`));
+  const lin=L.flatMap(x=>x.fam.map(y=>`• ${y.it.cod}${y.it.cod!==x.it.cod?' (filho de '+x.it.cod+')':''}: ${ctrlIaAbaixoTxt(y.ch.abaixoRegra)}`));
   const so=!lote, x0=L[0], mot=x0.fam[0].ch.fonte==='ia'?'Motivo da IA: '+(x0.it.ia?.motivo||'—'):'Motivo da regra: '+(x0.it.pr?.motivo||'—');
   const msg=`⚠ PODEMOS BAIXAR, MAS VAI ABAIXO DA REGRA — aprova?\n\n`+lin.slice(0,12).join('\n')+(lin.length>12?`\n… e mais ${lin.length-12}`:'')+
     (so?`\n\n${mot.slice(0,400)}\n\nOK = aprovar abaixo da regra (vai para a fila de revisão)\nCancelar = não aprova — use ✏️ Alterar para outro preço ou ✖ Descartar`
        :`\n\nOK = aprovar também ${L.length>1?'esses':'esse'} abaixo da regra\nCancelar = ${L.length>1?'esses ficam':'esse fica'} de fora (o parecer continua esperando decisão); os outros seguem`);
   return confirm(msg)?new Set():new Set(L.map(x=>x.it.cod));
 }
-function ctrlIaPisoTxt(f){   // o piso de MC DESTE produto, para a IA (CEO 09/12/26)
+function ctrlIaPisoTxt(f){   // o piso de MC DESTE produto, site e atacado, para a IA (CEO 09/12/26) — a MESMA conta da CTRL
   const P=ctrlIaParams(f.grupo), c=+f.custo||0; if(!(c>0)||!(f.p_site>0)) return '';
-  const pc=v=>(v*100).toFixed(1).replace('.',',')+'%', mcH=(0.85*f.p_site-1.3*c-15)/f.p_site;
-  return `PISO DE MC DO SITE (CEO 09/12/26): a regra é MC de ${(P.piso_mc*100).toFixed(0)}% no site — neste produto, site a partir de ${rf2.format(iaPrecoPiso(c,P))}; hoje a MC está em ${pc(mcH)}. Pelo piso de MC, subir o preço (aumentar a margem) nunca é barrado, mesmo que ainda fique abaixo dele. Baixar e ficar abaixo do piso só com motivo EXTREMAMENTE forte nos dados deste produto — diga qual no MOTIVO, com números; o sistema não descarta: destaca "abaixo da regra" e o CEO aprova ou não. Na dúvida, não baixe abaixo do piso. `;
+  const pc=v=>(v*100).toFixed(1).replace('.',',')+'%', n=v=>rf2.format(v), pS=(P.piso_mc*100).toFixed(0)+'%', pA=(P.piso_mc_atac*100).toFixed(0)+'%';
+  const at=f.atac>0?` No atacado o piso é MC de ${pA} (BBDI: (0,85 × preço − custo − 8) ÷ preço) — neste produto, atacado a partir de ${n(iaPrecoPisoAtac(c,P))}; hoje a MC do atacado está em ${pc(iaMcAtac(+f.atac,c))}.`:` No atacado o piso é MC de ${pA} (BBDI: (0,85 × preço − custo − 8) ÷ preço).`;
+  return `PISO DE MC (CEO 09/12/26) — use SEMPRE esta conta, a mesma da CTRL: MC do site = (0,85 × preço − 1,3 × custo − 15) ÷ preço (CF R$ 15 por pedido, CV 15%, custo × 1,3). No site o piso é MC de ${pS} — neste produto, site a partir de ${n(iaPrecoPiso(c,P))}; hoje a MC do site está em ${pc(iaMcSite(+f.p_site,c))}.${at} Subir o preço (aumentar a margem) nunca é barrado pelo piso, mesmo que ainda fique abaixo dele. Baixar e ficar abaixo do piso só com motivo EXTREMAMENTE forte nos dados deste produto — diga qual no MOTIVO, com números; o sistema não descarta: destaca "abaixo da regra" e o CEO aprova ou não. Na dúvida, não baixe abaixo do piso. `;
 }
 function iaAlvoSite(P, cod, partida, bgt, bgtBase, est, cob, custo, grupoTeste, sitOk, classe, f){
   const base=iaAlvoSiteBase(P, cod, partida, bgt, bgtBase, est, cob, custo, grupoTeste, sitOk), suspeita=base.regra==='revisar BGT';
@@ -6937,11 +6945,12 @@ function ctrlIaEscolha(it){   // RECOMENDAÇÃO FINAL = escolha abaixo + 🏷️
   const tj=ctrlIaTarjaTrava(f, ch.site, it.gt); if(!tj.nota) return ch;
   let atac=ch.atac, nota=tj.nota;
   if(atac!=null&&atac>=tj.site-0.005){ const a0=f.atac!=null?+f.atac:null; if(a0!=null&&a0<tj.site-0.005){ atac=a0; nota+=` · atacado fica ${rf2.format(a0)} (o site não sobe)`; } }
-  return {...ch, site:tj.site, atac, tarja:nota};
+  const {abaixoRegra:_ab, ...resto}=ch, ab=ctrlIaAbaixoRegra(f, tj.site, atac);   // o alerta ⚠ acompanha o preço final (a tarja pode ter mudado site e atacado)
+  return {...resto, site:tj.site, atac, tarja:nota, ...(ab?{abaixoRegra:ab}:{})};
 }
 function ctrlIaEscolhaBase(it){   // a regra; se a IA ajustou e o preço dela passa nas travas, vale o da IA
   const f=it.f||{}, pr=it.pr||{}, ia=it.ia||{}, regra={site:pr.site, atac:pr.atac, fonte:'regra'};
-  const ab=ch=>{ const a=ctrlIaAbaixoRegra(f, ch.site); return a?{...ch, abaixoRegra:a}:ch; };   // ⚠ baixa o site para MC abaixo do piso: vale, mas só com o OK do CEO (CEO 09/12/26)
+  const ab=ch=>{ const a=ctrlIaAbaixoRegra(f, ch.site, ch.atac); return a?{...ch, abaixoRegra:a}:ch; };   // ⚠ baixa site ou atacado para MC abaixo do piso: vale, mas só com o OK do CEO (CEO 09/12/26)
   if(!['ajustar','não mexer'].includes(ia.veredito)||!(ia.site>0)) return ab(regra);
   const cap=ctrlIaCapBgt(f, +ia.site, ia.atac>0?+ia.atac:pr.atac, it.gt);   // régua da BGT (CEO 02/12/26): subida para na folga abaixo do preço NOVO deles; preço novo abaixo dela nunca colado
   const site=cap.site, atac=cap.atac, capBgt=cap.nota;
@@ -7247,13 +7256,16 @@ function ctrlIaSubTr(it){
     const mudaS=Math.abs(site-f.p_site)>0.005, mudaA=atac!=null&&f.atac!=null&&Math.abs(atac-f.atac)>0.005;
     const pisoAv=ctrlIaParams(f.grupo).piso_mc??0.30, mcF=mcS(site,f.custo), mcH=mcS(f.p_site,f.custo), pc1=v=>(v*100).toFixed(1).replace('.',',')+'%';
     const sobeMc=mcF!=null&&mcF<pisoAv-0.001&&site>f.p_site+0.005;   // 📈 sobe, mas ainda abaixo do piso: não é barrado (CEO 09/12/26)
-    const abF=it.estado==='pronto'&&!it.decisao?ctrlIaAbaixoFam(it):[];   // ⚠ o pai ou um filho baixa o site para MC abaixo do piso (CEO 09/12/26)
-    const abHtml=abF.length?`<br><span style="display:inline-block;margin:4px 0 2px;padding:6px 10px;border:2px solid var(--crit);border-radius:8px;background:color-mix(in srgb, var(--crit) 8%, var(--surface))"><b style="color:var(--crit)">⚠ PODEMOS BAIXAR, MAS VAI ABAIXO DA REGRA — aprova?</b>${abF.map(x=>`<br><span style="font-size:12px">${x.it.cod!==it.cod?'↳ <b>'+esc(x.it.cod)+'</b> (filho): ':''}site ${n(x.it.f.p_site)} → <b>${n(x.ch.site)}</b> · ${esc(ctrlIaAbaixoTxt(x.ch.abaixoRegra))}</span>`).join('')}<br><span class="gr" style="font-size:11.5px">Piso de MC (CEO 09/12): baixar abaixo do piso só com motivo muito forte — leia o ${abF[0].ch.fonte==='ia'?'motivo da IA ao lado':'motivo da regra abaixo'}. ✅ pede o seu OK · ✏️ Alterar para outro preço · ✖ Descartar mantém o preço de hoje.</span></span>`:'';
-    const av=[]; if(atac!=null&&atac>=site) av.push('atacado ≥ site'); if(mcF!=null&&mcF<pisoAv-0.001&&!sobeMc&&!ch.abaixoRegra) av.push(`MC site ${pc1(mcF)} < ${pc0(pisoAv)}${Math.abs(site-f.p_site)<=0.005?' (preço de hoje)':''}`); if(f.padrao&&site/f.padrao-1>0.205) av.push('acima do teto de +20%'); if(f.estoque<=0) av.push('sem estoque'); if(it.m&&Math.abs((+it.m.p_site||0)-f.p_site)>0.005) av.push('preço do site mudou desde a rodada: hoje '+n(+it.m.p_site));
-    const colRegra=`<div><b>🧠 Recomendação</b> <span class="chip" title="${esc(pr.motivo)}">${esc(it.reg.regra)}</span>${it.gt&&!String(it.reg.regra).includes('teste')?` <span class="chip" style="color:var(--accent);border-color:var(--accent)">teste ${it.gt}</span>`:''} <span class="gr">${quando}</span>${abHtml}${dsLin}${ch.fonte==='ia'?`<br><span style="font-size:12px;color:var(--accent)"><b>a IA ajustou a regra</b> (a regra daria site ${n(pr.site)}${pr.atac!=null?' · atacado '+n(pr.atac):''})</span>`:ch.iaFora?`<br><span style="font-size:12px;color:var(--muted)">a IA sugeriu site ${n(ia.site)}, fora das travas (${esc(ch.iaFora)}) — fica a regra</span>`:''}${ch.capBgt?`<br><span style="font-size:12px;color:var(--warn)">📏 régua da BGT (CEO 02/12): ${esc(ch.capBgt)}</span>`:''}${ch.tarja?`<br><span style="font-size:12px;color:var(--warn)">🏷️ tarja do Google (CEO 08/12): ${esc(ch.tarja)}</span>`:''}${sobeMc?`<br><span style="font-size:12px;color:var(--warn)">📈 sobe a margem: MC do site ${pc1(mcH)} → ${pc1(mcF)}, ainda abaixo do piso de ${pc0(pisoAv)} — subir não é barrado (CEO 09/12)</span>`:''}
+    const pisoAt=ctrlIaParams(f.grupo).piso_mc_atac??0.20, mcAF=atac>0&&f.custo>0?iaMcAtac(atac,f.custo):null, mcAH=f.atac>0&&f.custo>0?iaMcAtac(+f.atac,f.custo):null;
+    const sobeMcA=mcAF!=null&&mcAF<pisoAt-0.001&&f.atac>0&&atac>f.atac+0.005;   // 📈 atacado sobe, mas ainda abaixo de 20%: não é barrado
+    const abF=it.estado==='pronto'&&!it.decisao?ctrlIaAbaixoFam(it):[];   // ⚠ o pai ou um filho baixa site ou atacado para MC abaixo do piso (CEO 09/12/26)
+    const abHtml=abF.length?`<br><span style="display:inline-block;margin:4px 0 2px;padding:6px 10px;border:2px solid var(--crit);border-radius:8px;background:color-mix(in srgb, var(--crit) 8%, var(--surface))"><b style="color:var(--crit)">⚠ PODEMOS BAIXAR, MAS VAI ABAIXO DA REGRA — aprova?</b>${abF.map(x=>`<br><span style="font-size:12px">${x.it.cod!==it.cod?'↳ <b>'+esc(x.it.cod)+'</b> (filho): ':''}${esc(ctrlIaAbaixoTxt(x.ch.abaixoRegra))}</span>`).join('')}<br><span class="gr" style="font-size:11.5px">Piso de MC (CEO 09/12): ${pc0(pisoAv)} no site e ${pc0(pisoAt)} no atacado; baixar abaixo do piso só com motivo muito forte — leia o ${abF[0].ch.fonte==='ia'?'motivo da IA ao lado':'motivo da regra abaixo'}. ✅ pede o seu OK · ✏️ Alterar para outro preço · ✖ Descartar mantém o preço de hoje.</span></span>`:'';
+    const av=[]; if(atac!=null&&atac>=site) av.push('atacado ≥ site'); if(mcF!=null&&mcF<pisoAv-0.001&&!sobeMc&&!ch.abaixoRegra?.site) av.push(`MC site ${pc1(mcF)} < ${pc0(pisoAv)}${Math.abs(site-f.p_site)<=0.005?' (preço de hoje)':''}`);
+    if(mcAF!=null&&mcAF<pisoAt-0.001&&!sobeMcA&&!ch.abaixoRegra?.atac) av.push(`MC atacado ${pc1(mcAF)} < ${pc0(pisoAt)}${f.atac>0&&Math.abs(atac-f.atac)<=0.005?' (preço de hoje)':''}`); if(f.padrao&&site/f.padrao-1>0.205) av.push('acima do teto de +20%'); if(f.estoque<=0) av.push('sem estoque'); if(it.m&&Math.abs((+it.m.p_site||0)-f.p_site)>0.005) av.push('preço do site mudou desde a rodada: hoje '+n(+it.m.p_site));
+    const colRegra=`<div><b>🧠 Recomendação</b> <span class="chip" title="${esc(pr.motivo)}">${esc(it.reg.regra)}</span>${it.gt&&!String(it.reg.regra).includes('teste')?` <span class="chip" style="color:var(--accent);border-color:var(--accent)">teste ${it.gt}</span>`:''} <span class="gr">${quando}</span>${abHtml}${dsLin}${ch.fonte==='ia'?`<br><span style="font-size:12px;color:var(--accent)"><b>a IA ajustou a regra</b> (a regra daria site ${n(pr.site)}${pr.atac!=null?' · atacado '+n(pr.atac):''})</span>`:ch.iaFora?`<br><span style="font-size:12px;color:var(--muted)">a IA sugeriu site ${n(ia.site)}, fora das travas (${esc(ch.iaFora)}) — fica a regra</span>`:''}${ch.capBgt?`<br><span style="font-size:12px;color:var(--warn)">📏 régua da BGT (CEO 02/12): ${esc(ch.capBgt)}</span>`:''}${ch.tarja?`<br><span style="font-size:12px;color:var(--warn)">🏷️ tarja do Google (CEO 08/12): ${esc(ch.tarja)}</span>`:''}${sobeMc?`<br><span style="font-size:12px;color:var(--warn)">📈 sobe a margem: MC do site ${pc1(mcH)} → ${pc1(mcF)}, ainda abaixo do piso de ${pc0(pisoAv)} — subir não é barrado (CEO 09/12)</span>`:''}${sobeMcA?`<br><span style="font-size:12px;color:var(--warn)">📈 sobe a margem do atacado: MC ${pc1(mcAH)} → ${pc1(mcAF)}, ainda abaixo do piso de ${pc0(pisoAt)} — subir não é barrado (CEO 09/12)</span>`:''}
       <br><b>Site</b> ${n(f.p_site)} → <b style="color:${mudaS?(site>f.p_site?'var(--good)':'var(--crit)'):'var(--muted)'}">${n(site)}</b> <span class="gr">${mudaS?p(site/f.p_site-1):'sem mudança'} · ${f.bgt?'vs BGT '+p(site/f.bgt-1):'sem BGT'} · MC ${mcS(site,f.custo)!=null?pc0(mcS(site,f.custo)):'—'}</span>
       <br><span class="gr">${esc(pr.motivo)}</span>
-      <br><b>Atacado</b> ${n(f.atac)} → <b style="color:${mudaA?'var(--good)':'var(--muted)'}">${n(atac)}</b> <span class="gr">${mudaA?p(atac/f.atac-1):'sem mudança'}${f.bgt_b2b&&atac?' · vs BGT '+p(atac/f.bgt_b2b-1):''}</span>
+      <br><b>Atacado</b> ${n(f.atac)} → <b style="color:${mudaA?'var(--good)':'var(--muted)'}">${n(atac)}</b> <span class="gr">${mudaA?p(atac/f.atac-1):'sem mudança'}${f.bgt_b2b&&atac?' · vs BGT '+p(atac/f.bgt_b2b-1):''}${mcAF!=null?' · MC '+pc0(mcAF):''}</span>
       <br><span class="gr">${esc(pr.motivo_atac||'')}</span>${ctrlIaFamBloco(it)}
       ${av.length?`<br><span style="color:var(--crit);font-weight:700">⚠ ${esc(av.join(' · '))}</span>`:''}</div>`;
     const colIa=it.estado==='ia'?'<div><span class="gr">🧠 IA lendo o produto…</span></div>'
@@ -7263,7 +7275,7 @@ function ctrlIaSubTr(it){
     const DEC={confirmado:'✅ confirmado', alterado:'✏️ alterado no extrato', descartado:'✖ descartado'};
     const colBtn=it.decisao?`<div><span class="chip" style="font-weight:700">${DEC[it.decisao]||esc(it.decisao)}${it.acaoId?' · ação #'+it.acaoId:''}</span>${it.decisao==='confirmado'?(it.acaoId?'<br><span class="gr">foi para a fila de revisão</span>':'<br><span class="gr">manter — nada enviado</span>'):''}</div>`
       :it.estado==='pronto'?`<div style="display:flex;flex-direction:column;gap:6px">
-        <button class="btn" data-iaok="1" style="padding:6px 12px;font-size:12.5px${abF.length?';background:var(--crit);border-color:var(--crit)':''}" title="${abF.length?'⚠ baixa o site para MC abaixo do piso — pede o seu OK antes de ir para a fila de revisão':`vira ação de preço (site${mudaA?' + atacado':''}) na fila de revisão — igual ao Aprovar selecionados`}">✅ ${abF.length?'Aprovar abaixo da regra':'Confirmar'}</button>
+        <button class="btn" data-iaok="1" style="padding:6px 12px;font-size:12.5px${abF.length?';background:var(--crit);border-color:var(--crit)':''}" title="${abF.length?'⚠ baixa o preço para MC abaixo do piso — pede o seu OK antes de ir para a fila de revisão':`vira ação de preço (site${mudaA?' + atacado':''}) na fila de revisão — igual ao Aprovar selecionados`}">✅ ${abF.length?'Aprovar abaixo da regra':'Confirmar'}</button>
         <button data-iaalt="1" style="padding:6px 10px;font-size:12.5px;border:1px solid var(--accent);color:var(--accent);border-radius:9px;font-weight:700" title="abre o extrato 📊 com o preço proposto nas caixas — você ajusta e envia de lá">✏️ Alterar</button>
         <button data-iano="1" style="padding:6px 10px;font-size:12.5px;border:1px solid var(--hair);border-radius:9px;color:var(--muted)">✖ Descartar</button>
         <div class="gr" style="font-size:11.5px;line-height:1.35">${(mudaS||mudaA)?`<b style="color:var(--ink)">Confirmar muda:</b>${mudaS?`<br>site ${site>f.p_site?'▲':'▼'} ${n(site)}`:''}${mudaA?`<br>atacado ${atac>f.atac?'▲':'▼'} ${n(atac)}`:''}`:'<b style="color:var(--ink)">Confirmar não muda preço</b> — só registra a decisão, nada vai pro ERP'}${(k=>k?`<br>+ ${k} filho(s) 👨‍👦 junto`:'')(ctrlIaFilhosVao(it).length)}${(mudaS||mudaA||ctrlIaFilhosVao(it).some(x=>ctrlIaMuda(x.it)))?'<br>entra na loja pelo 🔍 Revisar e aplicar':''}</div></div>`:'<div></div>';
