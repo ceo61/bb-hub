@@ -202,6 +202,7 @@ th.ord .seta{font-size:9px;margin-left:3px}
 .abc-B{background:var(--good);color:#fff}
 .abc-C{background:var(--warn-soft);color:var(--warn);border:1px solid var(--warn)}
 .abc-D{background:var(--surface2);color:var(--muted);border:1px solid var(--hair)}
+.abc-E{background:transparent;color:var(--muted);border:1px dashed var(--muted)}
 tr.emcurso td, tr.emcurso td *{color:var(--muted) !important; font-weight:400 !important}
 tr.emcurso td{opacity:.55}
 </style>
@@ -330,7 +331,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261209-145533';
+const BUILD='20261209-224608';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -611,7 +612,7 @@ function navega(pg){
   if(!TITULOS[pg]) pg='manha';
   if(st.acl && !st.acl.has(pg)) pg=[...st.acl][0]||'config';
   if(pg==='skus') st.skCod = param ? param.toUpperCase() : st.skCod;
-  else if(pg==='sugestoes'&&param){ st.sgQ=param.toUpperCase(); st.sgAbrirExtrato=param.toUpperCase(); st.sgClasse=null; st.sgClasseAuto=true; st.sgOut=null; st.sgG=''; st.sgGer=''; st.sgVer='tudo'; }
+  else if(pg==='sugestoes'&&param){ st.sgQ=param.toUpperCase(); st.sgAbrirExtrato=param.toUpperCase(); st.sgClasse=null; st.sgClasseAuto=true; st.sgG=''; st.sgGer=''; st.sgVer='tudo'; }
   else if(pg==='diario'&&param){ st.diAbrir=param.toUpperCase(); }
   else if(pg==='serial'){ if(param) st.srQ=param.toUpperCase(); }
   else st.pnCod = param || st.pnCod;
@@ -1033,10 +1034,7 @@ async function carregaMarkup(){
     st.mkMedA={}; st.mkMedM={};
     for(const g in porGA){ const v=porGA[g].sort((a,b)=>a-b); if(v.length>=8) st.mkMedA[g]=v[Math.floor(v.length/2)]; }
     for(const g in porGM){ const v=porGM[g].sort((a,b)=>a-b); if(v.length>=8) st.mkMedM[g]=v[Math.floor(v.length/2)]; }
-    const stats=o=>{const r={};for(const g in o){const v=o[g];if(v.length>=8){
-      const mn=v.reduce((s,x)=>s+x,0)/v.length;
-      r[g]={m:mn,s:Math.sqrt(v.reduce((s,x)=>s+(x-mn)**2,0)/v.length)};}}return r;};
-    st.mkDist=stats(porG); st.mkDistA=stats(porGA); st.mkDistM=stats(porGM);
+    // (o desvio-padrão por grupo×geração alimentava os botões "fora 2σ" e a cor dos preços — retirados pelo CEO 09/12/26)
     st.abc={}; abcRows.forEach(r=>st.abc[r.cod]=r.classe);
     const estq={}, estqM={}; estqRows.forEach(e=>{ estq[e.cod]=e.estoque_util; estqM[e.cod]=e; });
     const tra={}; (st.transito||[]).forEach(t=>{ tra[t.cod]=(tra[t.cod]||0)+(+t.qtd_pendente||0); });
@@ -1224,15 +1222,9 @@ function montaSugestoes(){
       const r=m.mk_marketplace/alvoM;
       if(m.mk_marketplace<1||r>1.6||r<0.55) mlSug=Math.max(0,Math.floor((alvoM*m.custo+20)/0.84))+0.90;
     }
-    const dS=st.mkDist[m.grupo+'|'+m.geracao]??st.mkDist[m.grupo];
-    const dA=st.mkDistA[m.grupo+'|'+m.geracao]??st.mkDistA[m.grupo];
-    const dM=st.mkDistM[m.grupo+'|'+m.geracao]??st.mkDistM[m.grupo];
     out.push({...m,_diag:diag,_alvo:alvo,_porSug:+(m.p_site/0.95).toFixed(2),_avistaSug:m.p_site,
       _alvoA:alvoA,_alvoM:alvoM,_atacSug:m.p_atacado??null,_mlSug:m.p_marketplace??null,
-      _classe: st.abc?.[m.cod]||null,
-      _outS:(dS&&m.mk_site)?(Math.abs(m.mk_site-dS.m)>2*dS.s?2:(Math.abs(m.mk_site-dS.m)>dS.s?1:0)):0,
-      _outA:(dA&&m.mk_atacado)?(Math.abs(m.mk_atacado-dA.m)>2*dA.s?2:(Math.abs(m.mk_atacado-dA.m)>dA.s?1:0)):0,
-      _outM:(dM&&m.mk_marketplace)?(Math.abs(m.mk_marketplace-dM.m)>2*dM.s?2:(Math.abs(m.mk_marketplace-dM.m)>dM.s?1:0)):0,
+      _classe: st.abc?.[m.cod]||null,   // null = sem venda em 12m (fora da abc_produto) → aparece como "E — sem venda" na CTRL (CEO 09/12/26); a IA continua recebendo null
       _impacto:diag==='ok'?0:m._giro*Math.abs(avista-m.p_site)});
   }
   out.sort((a,b)=>b._impacto-a._impacto);
@@ -4771,15 +4763,15 @@ async function renderSugestoes(){
   const lista=baseDe(VER, st.sgAB);
   st.sgSel=st.sgSel||new Set();
   $('#conteudo').innerHTML=`
-    <p style="margin:0 0 12px;color:var(--muted);font-size:12.5px">Canal: <b>site (002)</b>. Como funciona o preço no site: o produto é publicado com um preço <b>DE</b> (riscado, de vitrine) e um <b>POR</b>; quem paga no PIX leva <b>−5%</b> sobre o POR — então o que ele paga de verdade é POR×0,95. <b>Aqui você trabalha sempre com o preço final à vista</b> (o que o cliente paga); eu calculo sozinho o POR a publicar (arredondado para terminar em ,90). Markup ML é sobre o líquido (−16% comissão, −R$20 frete). <b>A edição de preço acontece no extrato 📊 do produto</b> — os campos lá vêm sempre preenchidos com o preço ATUAL de cada canal (sem sugestão automática); o que você alterar e salvar entra na fila. <b>O DE é sempre manual</b> (eu não recalculo DE). Alvos = mediana do markup por canal (UN) × grupo × geração — referência informativa; grupo com menos de 8 produtos não forma mediana e a linha aparece com alvo <b>—</b> (a referência é o seu julgamento) · "converte bem" = taxa ≥ ${nf1.format(medConv)}%. <b>Todos os produtos com regra aplicável estão listados</b> — a decisão é do analista. <b style="color:var(--crit)">Preço em vermelho</b> = markup daquele canal a mais de 2 desvios-padrão da distribuição do grupo×geração no mesmo canal; <b style="color:var(--lar)">laranja</b> = entre 1σ e 2σ. Clique nos títulos das colunas para ordenar (2º clique inverte). Clique no <b>código do produto</b> para o raio-X de MC: lucro bruto 365dd e o ritmo 90/60/30 dias e semanas, por canal — é ele que diz se o preço atual está entregando. Aprovar <b>não altera preço</b> — só entra na fila de execução. <b>👨‍👦 Pai/filho:</b> produto com variação (ex.: BB11-DE080 → DE080-H, a versão de 9 células vendida DENTRO da mesma página) aparece com o filho <b style="color:var(--lar)">↳ grudado e indentado</b> logo abaixo do pai, sempre — mesmo que um filtro escondesse o filho. O investimento de Ads concentra no pai (~80%; o Google escolhe qual variação servir), então o <b>ROAS MC vale na linha do pai</b>: lá MC 002 e Ads já somam a família inteira (👨‍👦); a linha do filho aponta "→ pai". Views e compras continuam individuais de cada um (a atribuição por SKU está correta — conferida 05/11/26).</p>
+    <p style="margin:0 0 12px;color:var(--muted);font-size:12.5px">Canal: <b>site (002)</b>. Como funciona o preço no site: o produto é publicado com um preço <b>DE</b> (riscado, de vitrine) e um <b>POR</b>; quem paga no PIX leva <b>−5%</b> sobre o POR — então o que ele paga de verdade é POR×0,95. <b>Aqui você trabalha sempre com o preço final à vista</b> (o que o cliente paga); eu calculo sozinho o POR a publicar (arredondado para terminar em ,90). Markup ML é sobre o líquido (−16% comissão, −R$20 frete). <b>A edição de preço acontece no extrato 📊 do produto</b> — os campos lá vêm sempre preenchidos com o preço ATUAL de cada canal (sem sugestão automática); o que você alterar e salvar entra na fila. <b>O DE é sempre manual</b> (eu não recalculo DE). Alvos = mediana do markup por canal (UN) × grupo × geração — referência informativa; grupo com menos de 8 produtos não forma mediana e a linha aparece com alvo <b>—</b> (a referência é o seu julgamento) · "converte bem" = taxa ≥ ${nf1.format(medConv)}%. <b>Todos os produtos com regra aplicável estão listados</b> — a decisão é do analista. Curvas <b>A/B/C/D</b> = participação na venda de 12 meses dentro do grupo; <b>E</b> = sem venda nos últimos 12 meses. Clique nos títulos das colunas para ordenar (2º clique inverte). Clique no <b>código do produto</b> para o raio-X de MC: lucro bruto 365dd e o ritmo 90/60/30 dias e semanas, por canal — é ele que diz se o preço atual está entregando. Aprovar <b>não altera preço</b> — só entra na fila de execução. <b>👨‍👦 Pai/filho:</b> produto com variação (ex.: BB11-DE080 → DE080-H, a versão de 9 células vendida DENTRO da mesma página) aparece com o filho <b style="color:var(--lar)">↳ grudado e indentado</b> logo abaixo do pai, sempre — mesmo que um filtro escondesse o filho. O investimento de Ads concentra no pai (~80%; o Google escolhe qual variação servir), então o <b>ROAS MC vale na linha do pai</b>: lá MC 002 e Ads já somam a família inteira (👨‍👦); a linha do filho aponta "→ pai". Views e compras continuam individuais de cada um (a atribuição por SKU está correta — conferida 05/11/26).</p>
     ${(()=>{
       const anal=c=>{const t=out.filter(m=>m._classe===c);return {tot:t.length, falt:t.filter(m=>!pendSet.has(m.cod)&&!ocultosMov[m.cod]).length};};
       const dia=new Date().getDay();
       const NOME={A:'CURVA A — top 60% da venda 12m',B:'CURVA B — 60→80% da venda',C:'CURVA C — 80→90% da venda'};
       if(dia>=1&&dia<=3){ const c={1:'A',2:'B',3:'C'}[dia], a=anal(c);
-        return `<div class="banner ambar" style="background:var(--accent-soft);color:var(--accent)">📅 ${['','SEGUNDA','TERÇA','QUARTA'][dia]} — dia obrigatório da ${NOME[c]}: <b>${nf.format(a.tot-a.falt)} de ${nf.format(a.tot)} analisados · faltam ${nf.format(a.falt)}</b>${st.sgClasse===c?'':` — <span style="cursor:pointer;text-decoration:underline" onclick="st.sgClasse='${c}';renderSugestoes()">filtrar ${c}</span>`}</div>`; }
+        return `<div class="banner ambar" style="background:var(--accent-soft);color:var(--accent)">📅 ${['','SEGUNDA','TERÇA','QUARTA'][dia]} — dia obrigatório da ${NOME[c]}: <b>${nf.format(a.tot-a.falt)} de ${nf.format(a.tot)} analisados · faltam ${nf.format(a.falt)}</b>${st.sgClasse===c?'':` — <span data-filtra="${c}" style="cursor:pointer;text-decoration:underline">filtrar ${c}</span>`}</div>`; }
       if(dia===4){ const a=anal('D');
-        return `<div class="banner ambar" style="background:var(--accent-soft);color:var(--accent)">📅 QUINTA — cauda D com anomalia: <b>faltam ${nf.format(a.falt)}</b> — priorize os preços em <b style="color:var(--crit)">vermelho</b> (fora de 2σ)</div>`; }
+        return `<div class="banner ambar" style="background:var(--accent-soft);color:var(--accent)">📅 QUINTA — cauda D: <b>faltam ${nf.format(a.falt)}</b>${st.sgClasse==='D'?'':` — <span data-filtra="D" style="cursor:pointer;text-decoration:underline">filtrar D</span>`}</div>`; }
       if(dia===5){ const A=anal('A'),Bc=anal('B'),C=anal('C');
         return `<div class="banner ambar" style="background:var(--accent-soft);color:var(--accent)">📅 SEXTA — repescagem da semana: faltam <b>A: ${nf.format(A.falt)} · B: ${nf.format(Bc.falt)} · C: ${nf.format(C.falt)}</b> — zere antes do fim do dia</div>`; }
       return '';
@@ -4807,8 +4799,7 @@ async function renderSugestoes(){
       <select id="sgG"><option value="">Todos os grupos</option>${[...new Set(lista.map(m=>m.grupo||'—'))].sort().map(g=>`<option ${st.sgG===g?'selected':''} value="${esc(g)}">${esc(g)}</option>`).join('')}</select>
       <select id="sgGer"><option value="">Todas as gerações</option>${GERORD.filter(g=>lista.some(m=>m.geracao===g)).map(g=>`<option ${st.sgGer===g?'selected':''} value="${esc(g)}">${GERLB[g]||g}</option>`).join('')}</select>
       ${(()=>{const hoje={1:'A',2:'B',3:'C',4:'D'}[new Date().getDay()];
-        return ['A','B','C','D'].map(c=>`<button class="kpi" data-abc="${c}" style="padding:7px 14px;${st.sgClasse===c?'border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)':''}">${hoje===c?'📅 ':''}<span class="abcchip abc-${c}" style="margin-left:0">${c}</span> <span data-abcn="${c}">…</span></button>`).join('');})()}
-      ${[['site','Site'],['atac','Atacado'],['ml','ML']].map(([k,lb])=>`<button class="kpi" data-out="${k}" style="padding:7px 14px;${st.sgOut===k?'border-color:var(--crit);box-shadow:inset 0 0 0 1px var(--crit)':''}"><span style="color:var(--crit)">●</span> ${lb} fora 2σ (<span data-outn="${k}">…</span>)</button>`).join('')}
+        return ['A','B','C','D','E'].map(c=>`<button class="kpi" data-abc="${c}" ${c==='E'?'title="E = sem venda nos últimos 12 meses (site, ML e atacado) — fica fora da curva ABC" ':''}style="padding:7px 14px;${st.sgClasse===c?'border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)':''}">${hoje===c?'📅 ':''}<span class="abcchip abc-${c}" style="margin-left:0">${c}</span> ${c==='E'?'sem venda ':''}<span data-abcn="${c}">…</span></button>`).join('');})()}
       <button class="kpi" id="sgAB" title="produtos com rotação semanal de preço ativa — preço bloqueado para edição manual" style="padding:7px 14px;${st.sgAB?'border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)':''}"><span style="color:var(--accent)">●</span> 🔁 Em teste A/B (<span id="sgABn">…</span>)</button>
       <button class="kpi" id="sgZero" style="padding:7px 14px">📦 <span id="sgZeroLb">ocultar estoque 0</span> (<span id="sgZeroN">…</span>)</button>
       <span style="display:inline-flex;border:1px solid var(--hair);border-radius:10px;overflow:hidden;flex:none">${[
@@ -4827,22 +4818,19 @@ async function renderSugestoes(){
       <thead><tr><th></th><th class="ord" data-c="cod">Produto<span class="seta"></span></th>${st.sgAB?'<th title="tipo do teste A/B">Teste</th><th title="data de início do teste">Início</th>':''}<th class="ord" data-c="_meses">Geração<span class="seta"></span></th><th class="ord" data-c="_saldo" title="estoque útil">EST<span class="seta"></span></th><th class="ord" data-c="_giro">Giro<span class="seta"></span><br><span class="gr">/mês</span></th><th title="FOLGA em meses: estoque útil ÷ giro mês (1ª linha); 2ª linha soma o encomendado (POs abertos em trânsito)">Folga</th><th class="ord" data-c="_views">Views<span class="seta"></span><br><span class="gr">28d</span></th><th class="ord" data-c="_conv">Conv.<span class="seta"></span></th><th class="ord" data-c="_lucroS1" title="LUCRO TOTAL = lucro bruto em R$ (MC, BASE BBDI) somando Atacado + Site + ML — 1ª linha: última semana fechada (seg–dom) · 2ª linha: 30 dias. (O custo unitário do produto continua no extrato 📊 e nos markups.)">Lucro total<span class="seta"></span><br><span class="gr">s1 · 30d</span></th><th title="ritmo de MC do Atacado (001): sem 1 (última semana fechada seg–dom) e 365/30 — 100% = no ritmo do próprio ano">MC 001<br><span class="gr">s1 · 30d</span></th><th class="ord" data-c="p_atacado">Atacado hoje<span class="seta"></span></th><th title="ritmo de MC do Site (002): sem 1 (última semana fechada seg–dom) e 365/30 — 100% = no ritmo do próprio ano">MC 002<br><span class="gr">s1 · 30d</span></th><th title="ROAS MC do Site: MC 002 ÷ Ads nas MESMAS janelas (semana fechada seg–dom e 30 dias) — régua fixa: <3 vermelho · 3 a 5 laranja · ≥5 verde">ROAS MC<br><span class="gr">s1 · 30d</span></th><th class="ord" data-c="p_site_de">DE hoje<span class="seta"></span></th><th class="ord" data-c="p_site">POR/PIX hoje<span class="seta"></span></th><th title="ritmo de MC do ML (005): sem 1 (última semana fechada seg–dom) e 365/30 — 100% = no ritmo do próprio ano">MC 005<br><span class="gr">s1 · 30d</span></th><th class="ord" data-c="p_marketplace">ML hoje<span class="seta"></span></th></tr></thead>
       <tbody id="sgRows"></tbody></table></div><button class="more hide" id="sgMore"></button></div>`;
   document.querySelectorAll('.kpi[data-abc]').forEach(b=>b.onclick=()=>{st.sgClasse=st.sgClasse===b.dataset.abc?null:b.dataset.abc;renderSugestoes();});
-  document.querySelectorAll('.kpi[data-out]').forEach(b=>b.onclick=()=>{st.sgOut=st.sgOut===b.dataset.out?null:b.dataset.out;renderSugestoes();});
+  // "filtrar X" da faixa do dia: o onclick inline não enxergava renderSugestoes (escopo do módulo) — marcava a curva e não redesenhava (achado 09/12/26)
+  document.querySelectorAll('#conteudo [data-filtra]').forEach(s=>s.onclick=()=>{st.sgClasse=s.dataset.filtra;renderSugestoes();});
   $('#sgAB').onclick=()=>{st.sgAB=!st.sgAB;renderSugestoes();};
   $('#sgAta').onclick=abreAta;
   document.querySelectorAll('button[data-ver]').forEach(b=>b.onclick=()=>{st.sgVer=b.dataset.ver;st.sgShown=150;renderSugestoes();});
-  const corOut=l=>l===2?'color:var(--crit);font-weight:800':l===1?'color:var(--lar)':'';
   // 🔎 UM filtro só para a tabela e para TODOS os números da barra (CEO 09/12/26: "marcações fantasmas" — a caixinha marcava 1 e a
   // lista vinha vazia: os contadores ignoravam grupo, geração, busca e estoque 0). Cada número = o que a lista mostra se clicar ali.
-  const filtro=(o={})=>{ const F={ab:st.sgAB, ver:VER, classe:st.sgClasse, out:st.sgOut, zero:st.sgSemZero, ...o};
+  const filtro=(o={})=>{ const F={ab:st.sgAB, ver:VER, classe:st.sgClasse, zero:st.sgSemZero, ...o};
     const nq=(st.sgQ||'').replace(/[^A-Z0-9]/g,'');
     return m=>{
       if(F.ab&&!st.abCods.has(m.cod)) return false;
       if(!F.ab&&st.abCods.has(m.cod)&&F.ver!=='tudo') return false;  // em teste A/B = preço travado, sai da mesa de trabalho
-      if(!F.ab&&F.classe&&m._classe!==F.classe) return false;  // classe do dia não esconde testes A/B
-      if(F.out==='site'&&m._outS!==2) return false;
-      if(F.out==='atac'&&m._outA!==2) return false;
-      if(F.out==='ml'&&m._outM!==2) return false;
+      if(!F.ab&&F.classe&&(m._classe||'E')!==F.classe) return false;  // classe do dia não esconde testes A/B · E = sem venda 12m (CEO 09/12/26)
       if(st.sgG&&(m.grupo||'—')!==st.sgG) return false;
       if(st.sgGer&&m.geracao!==st.sgGer) return false;
       if(nq&&!(m.cod+' '+(m.descricao||'')).toUpperCase().replace(/[^A-Z0-9]/g,'').includes(nq)) return false;
@@ -4861,8 +4849,7 @@ async function renderSugestoes(){
   const conta=(base, f)=>monta(base.filter(f), base).filter(x=>!x.nivel).length;   // = o "N sugestões" que a lista mostraria (filho no degrau não conta)
   const contadores=()=>{
     const semCl=filtro({classe:null});
-    document.querySelectorAll('#conteudo [data-abcn]').forEach(el=>{ const c=el.dataset.abcn; el.textContent=nf.format(conta(lista, m=>m._classe===c&&semCl(m))); });
-    document.querySelectorAll('#conteudo [data-outn]').forEach(el=>{ el.textContent=nf.format(conta(lista, filtro({out:el.dataset.outn}))); });
+    document.querySelectorAll('#conteudo [data-abcn]').forEach(el=>{ const c=el.dataset.abcn; el.textContent=nf.format(conta(lista, m=>(m._classe||'E')===c&&semCl(m))); });
     const ab=document.getElementById('sgABn'); if(ab) ab.textContent=nf.format(conta(baseDe(VER,true), filtro({ab:true})));
     const ag=document.querySelector('#conteudo [data-vern="aguardando"]'); if(ag) ag.textContent=nf.format(conta(baseDe('aguardando',false), filtro({ab:false, ver:'aguardando'})));
   };
@@ -4924,7 +4911,7 @@ async function renderSugestoes(){
       const tr=document.createElement('tr');
       if(m._nivel>0) tr.style.background='color-mix(in srgb, var(--lar) 5%, transparent)';
       tr.innerHTML=`<td style="text-align:center"><input type="checkbox" data-cod="${esc(m.cod)}" ${st.sgSel.has(m.cod)?'checked':''} style="width:16px;height:16px"></td>
-        <td style="text-align:left;white-space:nowrap${m._nivel>0?';padding-left:'+(10+m._nivel*20)+'px':''}">${m._nivel>0?`<span style="color:var(--lar);font-weight:800" title="variação (filho) de ${esc((st.famFilho[m.cod]||[])[0]||'')} — vendida DENTRO da página do pai, logo acima">↳</span> `:''}<span class="cod" data-mc="${esc(m.cod)}" style="cursor:pointer;border-bottom:1px dotted var(--muted)" title="${esc(m.descricao||'')} — clique: raio-X de MC por canal">${esc(m.cod)}</span>${m._classe?`<span class="abcchip abc-${m._classe}" title="curva ${m._classe} da venda 12m">${m._classe}</span>`:''} <span data-ext="${esc(m.cod)}" title="extrato semanal completo — 26 semanas (saldo, folga, preços, BGT, vendas, conversão, ads, lucro) + preço novo" style="cursor:pointer;opacity:.7">📊</span> <span data-nota="${esc(m.cod)}" title="anotar na ata do dia" style="cursor:pointer;opacity:.65">📝</span> ${VER==='aguardando'
+        <td style="text-align:left;white-space:nowrap${m._nivel>0?';padding-left:'+(10+m._nivel*20)+'px':''}">${m._nivel>0?`<span style="color:var(--lar);font-weight:800" title="variação (filho) de ${esc((st.famFilho[m.cod]||[])[0]||'')} — vendida DENTRO da página do pai, logo acima">↳</span> `:''}<span class="cod" data-mc="${esc(m.cod)}" style="cursor:pointer;border-bottom:1px dotted var(--muted)" title="${esc(m.descricao||'')} — clique: raio-X de MC por canal">${esc(m.cod)}</span><span class="abcchip abc-${m._classe||'E'}" title="${m._classe?`curva ${m._classe} da venda 12m`:'E — sem venda nos últimos 12 meses'}">${m._classe||'E'}</span> <span data-ext="${esc(m.cod)}" title="extrato semanal completo — 26 semanas (saldo, folga, preços, BGT, vendas, conversão, ads, lucro) + preço novo" style="cursor:pointer;opacity:.7">📊</span> <span data-nota="${esc(m.cod)}" title="anotar na ata do dia" style="cursor:pointer;opacity:.65">📝</span> ${VER==='aguardando'
           ?(revMap[m.cod]?`<span data-undorev="${revMap[m.cod].id}" title="revisado por ${esc(revMap[m.cod].aprovado_por||'')} em ${new Date(revMap[m.cod].criado_em).toLocaleDateString('pt-BR')} — clique para DESFAZER (volta pra fila)" style="cursor:pointer;color:var(--warn);font-weight:700">↩</span>`:'')
           :`<span data-rev="${esc(m.cod)}" title="conferi e está OK — volta à fila ao juntar +200 views" style="cursor:pointer;color:var(--good);font-weight:700;opacity:.75">✓</span>`}<br><span class="gr">${esc(m.grupo||'')}</span>${ctrlIaBadge(m.cod)}${(VER==='aguardando'&&execMap[m.cod])?(e=>`<br><span class="gr" style="color:var(--accent)"${e.justificativa?` title="${esc(e.justificativa)} — ${esc(e.aprovado_por||'')}"`:''}>⚡ ${e.preco_sugerido!=null?rf2.format(e.preco_atual)+'→'+rf2.format(e.preco_sugerido):''}${e.atac_sugerido!=null?' · atac→'+rf2.format(e.atac_sugerido):''}${e.ml_sugerido!=null?' · ml→'+rf2.format(e.ml_sugerido):''} · ${new Date(e.executado_em).toLocaleDateString('pt-BR').slice(0,5)}</span>${e.justificativa?`<br><span class="gr" style="font-style:italic">“${esc(e.justificativa.slice(0,70))}${e.justificativa.length>70?'…':''}”</span>`:''}`)(execMap[m.cod]):''}${(VER==='aguardando'&&ocultosMov[m.cod])?(r=>{const dias=Math.floor((Date.now()-new Date(r.mov_em).getTime())/864e5);return `<br><span class="gr" style="color:var(--warn)" title="volta à fila quando completar 200 views desde a movimentação (sem espera mínima de dias — CEO 04/12/26)">⏳ ${nf.format(r.views_desde)}/200 views · há ${nf.format(dias)} dia(s)</span>`;})(ocultosMov[m.cod]):''}</td>
         ${st.sgAB?(t=>t?`<td style="white-space:nowrap"><span style="background:var(--accent-soft);color:var(--accent);padding:1px 8px;border-radius:9px;font-size:11px;font-weight:700">${t.modo==='diario'?'🌗 diário':'🔁 semanal'}</span></td><td style="white-space:nowrap;font-size:12px">${new Date(t.criado_em).toLocaleDateString('pt-BR')}<br><span class="gr" style="font-size:10.5px">${Math.max(1,Math.round((Date.now()-new Date(t.criado_em))/864e5))}d</span></td>`:'<td>—</td><td>—</td>')(st.abInfo?.[m.cod]):''}
@@ -4935,13 +4922,13 @@ async function renderSugestoes(){
         <td>${m._views?nf.format(m._views):'—'}</td><td>${m._conv!=null?nf1.format(m._conv)+'%':'—'}</td>
         ${lucroCell(m)}
         ${mcCell(m.cod,'001')}
-        <td>${m.p_atacado?`<span data-ph="${esc(m.cod)}|001" title="clique: evolução de preço 90d — Atacado" style="cursor:pointer;border-bottom:1px dotted var(--muted);${corOut(m._outA)}">${rf2.format(m.p_atacado)}</span>`:'—'}<br><span class="gr">${m.mk_atacado?'mk '+nf1.format(m.mk_atacado)+'×':''}${m._alvoA?' · alvo '+nf1.format(m._alvoA)+'×':''}</span>${(cc=>cc&&cc.cc_b2b?`<br><span title="concorrente BGT (B2B cash) em ${new Date(cc.data+'T12:00:00').toLocaleDateString('pt-BR')}" style="font-size:11px;font-weight:600;color:${m.p_atacado&&+m.p_atacado>+cc.cc_b2b?'var(--crit)':'var(--good)'}">BGT ${rf2.format(cc.cc_b2b)}</span>`:'')(st.ccMap[m.cod])}</td>
+        <td>${m.p_atacado?`<span data-ph="${esc(m.cod)}|001" title="clique: evolução de preço 90d — Atacado" style="cursor:pointer;border-bottom:1px dotted var(--muted)">${rf2.format(m.p_atacado)}</span>`:'—'}<br><span class="gr">${m.mk_atacado?'mk '+nf1.format(m.mk_atacado)+'×':''}${m._alvoA?' · alvo '+nf1.format(m._alvoA)+'×':''}</span>${(cc=>cc&&cc.cc_b2b?`<br><span title="concorrente BGT (B2B cash) em ${new Date(cc.data+'T12:00:00').toLocaleDateString('pt-BR')}" style="font-size:11px;font-weight:600;color:${m.p_atacado&&+m.p_atacado>+cc.cc_b2b?'var(--crit)':'var(--good)'}">BGT ${rf2.format(cc.cc_b2b)}</span>`:'')(st.ccMap[m.cod])}</td>
         ${mcCell(m.cod,'002')}
         ${rmcCell(m)}
         <td>${m.p_site_de?rf2.format(m.p_site_de):'—'}</td>
-        <td><span data-ph="${esc(m.cod)}|002" title="clique: evolução de preço 90d — Site" style="cursor:pointer">${m.p_site_por?rf2.format(m.p_site_por):'—'}<br><b style="border-bottom:1px dotted var(--muted);${corOut(m._outS)}">${rf2.format(m.p_site)}</b> <span class="gr">PIX</span></span><br><span class="gr">mk ${nf1.format(m.mk_site)}× · alvo ${m._alvo?nf1.format(m._alvo)+'×':'—'}</span>${(bb=>bb&&bb.real_novo?`<br><span style="font-size:11.5px;font-weight:800;color:var(--accent)" title="o PIX acima é o preço PADRÃO (tabela cheia) — NA LOJA agora vale o BF: −${(+bb.desconto).toFixed(0)}% (gerido na página 🖤 — volta ao padrão após 05/12)">🖤 BF: ${rf2.format(+bb.real_novo)}</span>`:'')(st.bfBase?.[m.cod])}${(cc=>cc&&cc.cc_avista?`<br><span title="concorrente BGT (à vista B2C) em ${new Date(cc.data+'T12:00:00').toLocaleDateString('pt-BR')}" style="font-size:11px;font-weight:600;color:${m.p_site&&+m.p_site>+cc.cc_avista?'var(--crit)':'var(--good)'}">BGT ${rf2.format(cc.cc_avista)}</span>`:'')(st.ccMap[m.cod])}${ctrlIaBgtDelta(m.cod)}</td>
+        <td><span data-ph="${esc(m.cod)}|002" title="clique: evolução de preço 90d — Site" style="cursor:pointer">${m.p_site_por?rf2.format(m.p_site_por):'—'}<br><b style="border-bottom:1px dotted var(--muted)">${rf2.format(m.p_site)}</b> <span class="gr">PIX</span></span><br><span class="gr">mk ${nf1.format(m.mk_site)}× · alvo ${m._alvo?nf1.format(m._alvo)+'×':'—'}</span>${(bb=>bb&&bb.real_novo?`<br><span style="font-size:11.5px;font-weight:800;color:var(--accent)" title="o PIX acima é o preço PADRÃO (tabela cheia) — NA LOJA agora vale o BF: −${(+bb.desconto).toFixed(0)}% (gerido na página 🖤 — volta ao padrão após 05/12)">🖤 BF: ${rf2.format(+bb.real_novo)}</span>`:'')(st.bfBase?.[m.cod])}${(cc=>cc&&cc.cc_avista?`<br><span title="concorrente BGT (à vista B2C) em ${new Date(cc.data+'T12:00:00').toLocaleDateString('pt-BR')}" style="font-size:11px;font-weight:600;color:${m.p_site&&+m.p_site>+cc.cc_avista?'var(--crit)':'var(--good)'}">BGT ${rf2.format(cc.cc_avista)}</span>`:'')(st.ccMap[m.cod])}${ctrlIaBgtDelta(m.cod)}</td>
         ${mcCell(m.cod,'005')}
-        <td>${m.p_marketplace?`<span data-ph="${esc(m.cod)}|005" title="clique: evolução de preço 90d — ML" style="cursor:pointer;border-bottom:1px dotted var(--muted);${corOut(m._outM)}">${rf2.format(m.p_marketplace)}</span>`:'—'}<br><span class="gr">${m.mk_marketplace?'mk líq '+nf1.format(m.mk_marketplace)+'×':''}${m._alvoM?' · alvo '+nf1.format(m._alvoM)+'×':''}</span></td>`;
+        <td>${m.p_marketplace?`<span data-ph="${esc(m.cod)}|005" title="clique: evolução de preço 90d — ML" style="cursor:pointer;border-bottom:1px dotted var(--muted)">${rf2.format(m.p_marketplace)}</span>`:'—'}<br><span class="gr">${m.mk_marketplace?'mk líq '+nf1.format(m.mk_marketplace)+'×':''}${m._alvoM?' · alvo '+nf1.format(m._alvoM)+'×':''}</span></td>`;
       tb.appendChild(tr);
       ctrlIaSubLinha(m, tb);   // 🧠 parecer logo abaixo do produto — só se a inteligência rodou nele (CEO 02/12/26)
     }
@@ -7121,7 +7108,7 @@ async function ctrlIaRodar(out, lista){
     if(!cods.length){ if(tudoLista) alert(`Nada a rodar: ${fora.size} produto(s) desta lista já foram avaliados (sem fato novo nem +200 views) ou já têm parecer novo de outra pessoa.`); return; }
     if(tudoLista){
       const VERN={avaliar:'🎯 Para avaliar', aguardando:'⏳ Aguardando', tudo:'👁 Tudo'};
-      const filtros=[st.sgG?'grupo '+st.sgG:'todos os grupos', st.sgClasse?'curva '+st.sgClasse:'todas as curvas', st.sgQ?'busca "'+st.sgQ+'"':'', st.sgAB?'🔁 em teste A/B':VERN[st.sgVer||'avaliar']].filter(Boolean).join(' · ');
+      const filtros=[st.sgG?'grupo '+st.sgG:'todos os grupos', st.sgClasse?(st.sgClasse==='E'?'sem venda (E)':'curva '+st.sgClasse):'todas as curvas', st.sgQ?'busca "'+st.sgQ+'"':'', st.sgAB?'🔁 em teste A/B':VERN[st.sgVer||'avaliar']].filter(Boolean).join(' · ');
       if(!confirm(`Nada marcado no ✓: rodar a inteligência em TODOS os ${cods.length} produtos da lista?\n(${filtros})\n\nLeva uns ${Math.max(1,Math.round(cods.length*20/3/60))} min. Quem já tem parecer esperando decisão fica de fora${fora.size?`; ${fora.size} já avaliado(s) sem fato novo ou com parecer novo de outra pessoa também (CEO 09/12/26)`:''}.`)) return;
     }
   }
