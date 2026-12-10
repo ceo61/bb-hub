@@ -331,7 +331,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261209-224608';
+const BUILD='20261210-105406';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -3698,12 +3698,85 @@ async function renderPedido(){
         ${num('pedFimVol','🪦 corta ≤ (un/mês)',P.fimVol??2,0.5,52,'fim de vida (29/10/26, caso TS091): geração CAUDA + venda até este nº/mês + idade mínima → sugestão cortada. 0 desliga.')}
         ${num('pedFimIdade','🪦 idade ≥ (anos)',P.fimIdade??6,1,52,'idade mínima (1ª entrada) para o corte de fim de vida')}
         <button class="btn" id="pedRodar" style="padding:8px 26px;font-weight:700;font-size:13.5px">▶ RODAR</button>
+        <span style="border-left:1px solid var(--hair);height:34px"></span>
+        <div style="display:flex;flex-direction:column;gap:2px">
+          <button class="btn" id="pedLegUp" style="padding:7px 14px;font-size:12.5px;font-weight:600" title="Carrega a coluna LEGADO a partir do xlsx que o sistema antigo gera (pedido de compra sugerido). Casa as colunas pelo nome do cabeçalho: Codigo · CLASSE COMPRA · MEDIA BBDI FINAL 2024 · PEDIDO. Só acrescenta e atualiza por código — não apaga o que já está lá.">↻ atualizar LEGADO</button>
+          <span id="pedLegQdo" style="font-size:10.5px;color:var(--muted);text-align:center">&nbsp;</span>
+        </div>
+        <input type="file" id="pedLegFile" accept=".xlsx" style="display:none">
       </div>
     </div>
     <div id="pedSaida">${st.pedHtml||'<p class="gr">Escolha o grupo, ajuste os parâmetros e clique RODAR.</p>'}</div>`;
   document.querySelectorAll('.pedG').forEach(b=>b.onclick=()=>{ st.pedG=b.dataset.g; renderPedido(); });
   $('#pedRodar').onclick=()=>rodaPedido();
+  $('#pedLegUp').onclick=()=>$('#pedLegFile').click();
+  $('#pedLegFile').onchange=e=>carregaLegado(e.target.files&&e.target.files[0]);
+  mostraLegadoQdo();
   if(st.pedRows) ligaPedidoSaida();
+}
+
+/* ---------- coluna LEGADO: carga do xlsx do sistema antigo ----------
+   A tabela pedido_legado alimenta a coluna LEGADO ao lado da SUGESTAO.
+   Casamento de colunas pelo NOME do cabecalho, exato antes de aproximado: o
+   relatorio tem 'PEDIDO' (quantidade final) e tambem 'Pedido Final' (calculo
+   intermediario, que grava 100000 em item SEM VENDA) e 'pedido/ano'. */
+async function mostraLegadoQdo(){
+  const q=$('#pedLegQdo'); if(!q) return;
+  try{
+    const {data,count}=await sb.from('pedido_legado').select('carregado',{count:'exact'}).order('carregado',{ascending:false}).limit(1);
+    if(data&&data[0]&&data[0].carregado) q.textContent='última carga '+data[0].carregado.split('-').reverse().join('/')+' · '+count+' códigos';
+  }catch(e){}
+}
+
+async function carregaLegado(f){
+  if(!f) return;
+  const bt=$('#pedLegUp'), rotulo=bt.textContent;
+  bt.disabled=true; bt.textContent='lendo o arquivo…';
+  try{
+    const XL=await import('https://esm.sh/exceljs@4.4.0'); const ExcelJS=XL.default??XL;
+    const wb=new ExcelJS.Workbook(); await wb.xlsx.load(await f.arrayBuffer());
+    const ws=wb.worksheets[0]; if(!ws) throw new Error('planilha vazia');
+    const vals=ws.getRow(1).values||[]; const hdr=[];
+    for(let i=0;i<vals.length;i++){ const v=vals[i]; hdr[i]=String(v==null?'':(v&&v.text?v.text:v)).trim().toUpperCase(); }
+    const acha=(exatos,contem,veta)=>{
+      for(const e of exatos){ const i=hdr.indexOf(e.toUpperCase()); if(i>0) return i; }
+      for(let i=1;i<hdr.length;i++){ const t=hdr[i]||'';
+        if((veta||[]).some(v=>t.includes(v))) continue;
+        if(contem.some(c=>t.includes(c))) return i; }
+      return 0;
+    };
+    const iCod=acha(['Codigo','Código','COD'],['CODIGO','CÓDIGO']);
+    const iCls=acha(['CLASSE COMPRA'],['CLASSE']);
+    const iMed=acha(['MEDIA BBDI FINAL 2024'],['MEDIA BBDI FINAL','MEDIA','MÉDIA']);
+    const iPed=acha(['PEDIDO'],['PEDIDO'],['FINAL','/','ANO','LIMITE']);
+    if(!iCod||!iPed) throw new Error('não achei as colunas Codigo e PEDIDO no cabeçalho');
+    const cel=(r,i)=>{ if(!i) return null; const v=r.getCell(i).value;
+      return (v&&typeof v==='object')?(v.result!=null?v.result:(v.text!=null?v.text:null)):v; };
+    const n=v=>{ const x=parseFloat(String(v==null?'':v).replace(',','.')); return isFinite(x)?x:null; };
+    const hoje=new Date().toLocaleDateString('sv-SE'), vis=new Set(), linhas=[];
+    ws.eachRow((r,idx)=>{
+      if(idx===1) return;
+      const cod=String(cel(r,iCod)==null?'':cel(r,iCod)).trim().toUpperCase();
+      if(cod.length<3||['TOTAL','SOMA','CODIGO','CÓDIGO'].includes(cod.split(' ')[0])||vis.has(cod)) return;
+      vis.add(cod);
+      linhas.push({cod, pedido:n(cel(r,iPed))||0, media:n(cel(r,iMed)),
+        classe:String(cel(r,iCls)==null?'':cel(r,iCls)).trim(), carregado:hoje});
+    });
+    if(!linhas.length) throw new Error('nenhuma linha válida — confira se a 1ª aba é a do pedido');
+    const abs=linhas.find(l=>l.pedido>=50000);
+    if(abs) throw new Error('coluna errada: '+abs.cod+' com '+abs.pedido+' un. A quantidade final é a coluna PEDIDO — "Pedido Final" é cálculo e grava 100000 em item sem venda.');
+    bt.textContent='gravando…';
+    for(let i=0;i<linhas.length;i+=500){
+      const {error}=await sb.from('pedido_legado').upsert(linhas.slice(i,i+500),{onConflict:'cod'});
+      if(error) throw error;
+    }
+    const cp=linhas.filter(l=>l.pedido>0);
+    alert('LEGADO atualizado — '+linhas.length+' códigos, '+cp.length+' com pedido, '
+      +nf.format(cp.reduce((a,b)=>a+b.pedido,0))+' peças.\n\nColunas usadas: '
+      +hdr[iCod]+' · '+(hdr[iPed]||'')+' · '+(hdr[iMed]||'—')+' · '+(hdr[iCls]||'—'));
+    if(st.pedRows) await rodaPedido(); else mostraLegadoQdo();
+  }catch(e){ alert('Erro ao carregar o LEGADO: '+(e.message||e)); }
+  finally{ bt.disabled=false; bt.textContent=rotulo; const fi=$('#pedLegFile'); if(fi) fi.value=''; }
 }
 
 async function rodaPedido(){
