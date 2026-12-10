@@ -331,7 +331,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261210-183918';
+const BUILD='20261210-185251';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -3651,7 +3651,7 @@ async function abreDiario(cod, desc){
 }
 
 /* ---------- Pedido de Compra (importação) — método homologado 04/09/26 ---------- */
-const PED_DEF={ciclo:2, lead:160, moq:10, moqCaro:5, caroDe:250, ssEst:1, ssCre:1.5, ssPic:2, ssLot:0.5, rupMult:1.5, tripVol:30, tripTrava:8, fimVol:2, fimIdade:6, tendQueda:0.6};
+const PED_DEF={ciclo:2, lead:160, moq:10, moqCaro:5, caroDe:250, ssEst:1, ssCre:1.5, ssPic:2, ssLot:0.5, rupMult:1.5, tripVol:30, tripTrava:8, fimVol:2, fimIdade:6, tendQueda:0.6, rupTeto:2};
 function pedParams(){
   // por GRUPO (pedido_params na nuvem, carregado em renderPedido); localStorage = ponte p/ grupo sem registro
   const doGrupo=st.pedParamsAll?.[st.pedG];
@@ -3694,6 +3694,7 @@ async function renderPedido(){
         ${num('pedSsLot','seg. LOTÃO (m)',P.ssLot,0.25,52,'colchão SÓ da parte de lotões (distribuidor negocia prazo — a segurança do perfil protege apenas o varejo)')}
         ${num('pedTendQueda','📉 queda: tend ≤',P.tendQueda??0.6,0.05,52,'QUEDA SUSTENTADA (10/12/26, caso SM2-2280NVME-128G): tendência abaixo deste valor troca a base da média 12m pela MEDIANA de m3, m6 e m12 — a 12m ainda carrega o pico velho (o produto caiu de 233/mês em jan para 14 e o sistema comprava para 41,5). Só abaixa, nunca levanta. 0 desliga.')}
         ${num('pedRupMult','ruptura <2a: pico ×',P.rupMult??1.5,0.1,52,'produto NOVO (<2 anos) que zerou por ruptura: a base vira o pico recente × este fator — o pico em si já foi censurado pelo racionamento (AS515: faturou 17 no mês de 34 compras GA4)')}
+        ${num('pedRupTeto','ruptura: teto (m)',P.rupTeto??2,0.5,52,'TETO DA APOSTA (10/12/26, caso SM2-2280NVME-512-G4): quando a ruptura-censura adota o PICO como base, a sugestão fica limitada a este número de meses do pico. Primeira compra depois de ruptura longa é aposta, não reposição — o pico costuma ser o estoque acabando, não a demanda do mês. Nunca corta abaixo de 1 MOQ. 0 desliga.')}
         ${num('pedTripVol','×3 até (un)',P.tripVol??30,1,52,'anti-resquício (29/10/26): produto ESTÁVEL que vende todo mês (6/6, cv≤0,6) com sugestão ATÉ este volume compra 3× de uma vez — some dos próximos pedidos. 0 desliga.')}
         ${num('pedTripTrava','×3 trava (m)',P.tripTrava??8,0.5,52,'teto da regra ×3: a compra triplicada nunca passa deste nº de meses de venda')}
         ${num('pedFimVol','🪦 corta ≤ (un/mês)',P.fimVol??2,0.5,52,'fim de vida (29/10/26, caso TS091): geração CAUDA + venda até este nº/mês + idade mínima → sugestão cortada. 0 desliga.')}
@@ -3784,6 +3785,7 @@ async function rodaPedido(){
   const P={ciclo:+$('#pedCiclo').value||2, lead:+$('#pedLead').value||160,
     moq:+$('#pedMoq').value||10, moqCaro:+$('#pedMoqCaro').value||5, caroDe:+$('#pedCaroDe').value||250,
     tendQueda:(()=>{const v=$('#pedTendQueda');return v?(v.value===''?0.6:+v.value):0.6;})(),
+    rupTeto:(()=>{const v=$('#pedRupTeto');return v?(v.value===''?2:+v.value):2;})(),
     ssEst:+$('#pedSsEst').value||1, ssCre:+$('#pedSsCre').value||1.5, ssPic:+$('#pedSsPic').value||2, ssLot:+$('#pedSsLot').value||0,
     rupMult:+$('#pedRupMult').value||1.5,
     tripVol:+$('#pedTripVol').value||0, tripTrava:+$('#pedTripTrava').value||8,
@@ -3939,7 +3941,7 @@ async function rodaPedido(){
       // 🕳 RUPTURA CENSURA DEMANDA (caso AS515): zerou o estoque → venda e views vão a zero →
       // a média colapsa e o sistema conclui "sem demanda". Detecção: saldo ~0 + últimos 2 meses ~0
       // + havia venda relevante antes. Produto de até 3 anos: base vira o PICO mensal recente.
-      let censura=null;
+      let censura=null, rupPico=false;
       { const mTotal=serie.map((v,i2)=>v+serieL[i2]);
         const ult2=mTotal.slice(-2).reduce((s,x)=>s+x,0);
         // pico só da venda CONVENCIONAL: censura de vitrine é fenômeno de varejo —
@@ -3947,9 +3949,9 @@ async function rodaPedido(){
         const picoPrev=Math.max(...serie.slice(0,10),0);
         const idadeAnos=idade[p.cod];
         if(saldo<=10&&ult2<=2&&picoPrev>=10){
-          if(idadeAnos!=null&&idadeAnos<2){ base=Math.max(base,picoPrev*P.rupMult+baseLot); perfil='RUPTURA'; ss=Math.max(ss,P.ssCre);
+          if(idadeAnos!=null&&idadeAnos<2){ base=Math.max(base,picoPrev*P.rupMult+baseLot); perfil='RUPTURA'; ss=Math.max(ss,P.ssCre); rupPico=true;
             censura=`🕳 ruptura em produto NOVO (<2a) — base=pico conv×${nf1.format(P.rupMult)}+lotes (${Math.round(picoPrev*P.rupMult+baseLot)})`; }
-          else if(idadeAnos!=null&&idadeAnos<=3){ base=Math.max(base,picoPrev+baseLot); perfil='RUPTURA'; ss=Math.max(ss,P.ssCre);
+          else if(idadeAnos!=null&&idadeAnos<=3){ base=Math.max(base,picoPrev+baseLot); perfil='RUPTURA'; ss=Math.max(ss,P.ssCre); rupPico=true;
             censura=`🕳 ruptura censurou a venda — base=pico conv+lotes (${Math.round(picoPrev+baseLot)})`; }
           else censura='🕳 ruptura censurou a venda — produto velho: revisar manual';
         } }
@@ -4011,6 +4013,20 @@ async function rodaPedido(){
         }
         mesesCompra=(base>0&&sug>0)?sug/base:null;
       }
+      // 🎲 TETO DA APOSTA (CEO 10/12/26, caso SM2-2280NVME-512-G4): quando a base veio do
+      // PICO pela ruptura-censura, ela não é demanda medida — no 512-G4 o "pico" de 35 un era o
+      // estoque de 50 acabando em jan/26, e a régua mandava comprar 250 un (R$ 52 mil) de um
+      // código que vendeu 54 no ano. Primeira compra depois de ruptura longa é APOSTA: limitada
+      // a rupTeto meses do pico, para voltar à vitrine e medir com estoque de verdade.
+      // Só abaixa, e nunca abaixo de 1 MOQ (cortar de vez é decisão de portfólio, não da régua).
+      let rupTetoTxt=null;
+      if(rupPico&&sug>0&&base>0&&(P.rupTeto||0)>0){
+        const teto=Math.max(moqEf, Math.floor(P.rupTeto*base/moqEf)*moqEf);
+        if(sug>teto){
+          rupTetoTxt=`🎲 teto da aposta: ${nf.format(sug)}→${nf.format(teto)} un (ruptura — base veio do pico, limitada a ${nf1.format(P.rupTeto)} meses; confirme com venda real antes de repetir)`;
+          sug=teto; mesesCompra=sug/base;
+        }
+      }
       // 📦 ×3 ANTI-RESQUÍCIO (CEO 29/10/26): ESTÁVEL que vende TODO mês (6/6, cv≤0,6) com sugestão
       // pequena (≤ tripVol) compra 3× de uma vez — senão pede o resquício e volta no próximo pedido.
       // Trava: nunca passar de tripTrava meses de compra, nem reduzir a sugestão vigente.
@@ -4037,7 +4053,7 @@ async function rodaPedido(){
       }
       const folgaHoje=base>0?saldo/base:(saldo>0?Infinity:0);
       const folgaCheg=base>0?(saldo+traTot+sug-base*horiz)/base:null;
-      const flags=[]; if(bkl>0) flags.push(`🧾 ${nf.format(Math.round(bkl))} un VENDIDAS aguardando estoque — peds: ${bk.peds}`); if(exM>0) flags.push(`🚀 lançamento: +${exM}m no alvo (${exI.por})`); if(censura) flags.push(censura); if(reclasTxt) flags.push(reclasTxt); if(contraTxt) flags.push(contraTxt); if(quedaTxt) flags.push(quedaTxt); if(ajusteTxt) flags.push(ajusteTxt); if(lotTxt) flags.push(lotTxt); if(lotAcelTxt) flags.push(lotAcelTxt); if(tripTxt) flags.push(tripTxt); if(fimTxt) flags.push(fimTxt);
+      const flags=[]; if(bkl>0) flags.push(`🧾 ${nf.format(Math.round(bkl))} un VENDIDAS aguardando estoque — peds: ${bk.peds}`); if(exM>0) flags.push(`🚀 lançamento: +${exM}m no alvo (${exI.por})`); if(censura) flags.push(censura); if(rupTetoTxt) flags.push(rupTetoTxt); if(reclasTxt) flags.push(reclasTxt); if(contraTxt) flags.push(contraTxt); if(quedaTxt) flags.push(quedaTxt); if(ajusteTxt) flags.push(ajusteTxt); if(lotTxt) flags.push(lotTxt); if(lotAcelTxt) flags.push(lotAcelTxt); if(tripTxt) flags.push(tripTxt); if(fimTxt) flags.push(fimTxt);
       if(base>0&&(saldo+trs.filter(t=>{const dd=dMs(t.d);return dd!=null&&dd<=hojeMs+P.lead*864e5;}).reduce((s,t)=>s+t.q,0))<base*(P.lead/30.44)) flags.push('🔴 rompe antes do lead');
       if(novoRamp) flags.push('🟡 novo — validar manual');
       if(base>0&&folgaHoje>8&&sug===0) flags.push('⚪ excesso');
