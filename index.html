@@ -331,7 +331,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261210-105406';
+const BUILD='20261210-183918';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -3651,7 +3651,7 @@ async function abreDiario(cod, desc){
 }
 
 /* ---------- Pedido de Compra (importação) — método homologado 04/09/26 ---------- */
-const PED_DEF={ciclo:2, lead:160, moq:10, moqCaro:5, caroDe:250, ssEst:1, ssCre:1.5, ssPic:2, ssLot:0.5, rupMult:1.5, tripVol:30, tripTrava:8, fimVol:2, fimIdade:6};
+const PED_DEF={ciclo:2, lead:160, moq:10, moqCaro:5, caroDe:250, ssEst:1, ssCre:1.5, ssPic:2, ssLot:0.5, rupMult:1.5, tripVol:30, tripTrava:8, fimVol:2, fimIdade:6, tendQueda:0.6};
 function pedParams(){
   // por GRUPO (pedido_params na nuvem, carregado em renderPedido); localStorage = ponte p/ grupo sem registro
   const doGrupo=st.pedParamsAll?.[st.pedG];
@@ -3675,7 +3675,7 @@ async function renderPedido(){
   st.pedG=st.pedG||'BNOT';
   const num=(id,lb,v,step,w,tit)=>`<label style="display:inline-flex;flex-direction:column;font-size:11px;color:var(--muted)" title="${tit||''}">${lb}<input id="${id}" type="number" step="${step}" value="${v}" style="width:${w}px;padding:3px 6px;font-size:12.5px;text-align:right"></label>`;
   $('#conteudo').innerHTML=`
-    <p style="margin:0 0 10px;color:var(--muted);font-size:12.5px"><b>Venda separada em dois números por mês</b>: convencional em cima (site + ML + atacado do dia-a-dia) e <span style="color:var(--lar)">+lotes</span> embaixo (notas de distribuidor: linha ≥50 un; dia com atacado fracionado ≥50 tb conta). A <b>tendência só se aplica ao convencional</b>; lotes entram pela <b>média simples de 12 meses</b>, sem tendência (lote não cresce em tendência). base/mês = convencional + lotes: <b>ESTÁVEL</b> usa média 12m · <b>CRESCENDO</b> usa média 3m pura (lançamentos também caem aqui, com flag 🟡) (o crescimento já está nela — sem extrapolar) · <b>VOLÁTIL</b> (variação alta) usa média 12m com colchão de segurança maior. Pedido = demanda×(lead+ciclo) + segurança − saldo − trânsito que chega no horizonte, arredondado ao MOQ. Ajuste os parâmetros e <b>RODAR</b>.</p>
+    <p style="margin:0 0 10px;color:var(--muted);font-size:12.5px"><b>Venda separada em dois números por mês</b>: convencional em cima (site + ML + atacado do dia-a-dia) e <span style="color:var(--lar)">+lotes</span> embaixo (notas de distribuidor: linha ≥50 un; dia com atacado fracionado ≥50 tb conta). A <b>tendência só se aplica ao convencional</b>; lotes entram pela <b>média simples de 12 meses</b>, sem tendência (lote não cresce em tendência). base/mês = convencional + lotes: <b>ESTÁVEL</b> usa média 12m · <b>CRESCENDO</b> usa média 3m pura (lançamentos também caem aqui, com flag 🟡) (o crescimento já está nela — sem extrapolar) · <b>VOLÁTIL</b> (variação alta) usa média 12m com colchão de segurança maior. <b>📉 queda sustentada</b>: tendência ≤ 0,6 troca a média 12m pela <b>mediana de m3, m6 e m12</b> — a 12m guarda o pico velho de um produto que já desceu (só abaixa, nunca levanta). Pedido = demanda×(lead+ciclo) + segurança − saldo − trânsito que chega no horizonte, arredondado ao MOQ. Ajuste os parâmetros e <b>RODAR</b>.</p>
     <div style="display:flex;gap:8px;margin:0 0 8px;flex-wrap:wrap;align-items:center">
       ${st.pedGrupos.map(g=>`<button class="pedG" data-g="${esc(g)}" style="padding:5px 16px;border-radius:9px;cursor:pointer;${g===st.pedG?'background:var(--accent);color:#fff;border:2px solid var(--accent);font-weight:800;box-shadow:0 1px 6px rgba(42,120,214,.45)':'background:none;color:var(--accent);border:1px solid var(--accent);font-weight:600'}">${g===st.pedG?'✓ ':''}${esc(g)}</button>`).join('')}
       <input id="pedFiltro" placeholder="filtrar por marca/código… (ex.: ACER)" value="${esc(st.pedF||'')}" style="margin-left:auto;padding:6px 12px;min-width:220px">
@@ -3692,6 +3692,7 @@ async function renderPedido(){
         ${num('pedSsCre','seg. CRESC/RAMPA (m)',P.ssCre,0.25,52)}
         ${num('pedSsPic','seg. VOLÁTIL (m)',P.ssPic,0.25,52)}
         ${num('pedSsLot','seg. LOTÃO (m)',P.ssLot,0.25,52,'colchão SÓ da parte de lotões (distribuidor negocia prazo — a segurança do perfil protege apenas o varejo)')}
+        ${num('pedTendQueda','📉 queda: tend ≤',P.tendQueda??0.6,0.05,52,'QUEDA SUSTENTADA (10/12/26, caso SM2-2280NVME-128G): tendência abaixo deste valor troca a base da média 12m pela MEDIANA de m3, m6 e m12 — a 12m ainda carrega o pico velho (o produto caiu de 233/mês em jan para 14 e o sistema comprava para 41,5). Só abaixa, nunca levanta. 0 desliga.')}
         ${num('pedRupMult','ruptura <2a: pico ×',P.rupMult??1.5,0.1,52,'produto NOVO (<2 anos) que zerou por ruptura: a base vira o pico recente × este fator — o pico em si já foi censurado pelo racionamento (AS515: faturou 17 no mês de 34 compras GA4)')}
         ${num('pedTripVol','×3 até (un)',P.tripVol??30,1,52,'anti-resquício (29/10/26): produto ESTÁVEL que vende todo mês (6/6, cv≤0,6) com sugestão ATÉ este volume compra 3× de uma vez — some dos próximos pedidos. 0 desliga.')}
         ${num('pedTripTrava','×3 trava (m)',P.tripTrava??8,0.5,52,'teto da regra ×3: a compra triplicada nunca passa deste nº de meses de venda')}
@@ -3782,6 +3783,7 @@ async function carregaLegado(f){
 async function rodaPedido(){
   const P={ciclo:+$('#pedCiclo').value||2, lead:+$('#pedLead').value||160,
     moq:+$('#pedMoq').value||10, moqCaro:+$('#pedMoqCaro').value||5, caroDe:+$('#pedCaroDe').value||250,
+    tendQueda:(()=>{const v=$('#pedTendQueda');return v?(v.value===''?0.6:+v.value):0.6;})(),
     ssEst:+$('#pedSsEst').value||1, ssCre:+$('#pedSsCre').value||1.5, ssPic:+$('#pedSsPic').value||2, ssLot:+$('#pedSsLot').value||0,
     rupMult:+$('#pedRupMult').value||1.5,
     tripVol:+$('#pedTripVol').value||0, tripTrava:+$('#pedTripTrava').value||8,
@@ -3891,6 +3893,22 @@ async function rodaPedido(){
       // VOLÁTIL (ex-PICOS, 08/09/26): errático sem sazonalidade real — o "espelho" desviava
       // só ~18% da m12, sem direção. Base m12; o que protege é o colchão maior (seg 2m).
       if(!perfil){ if(cv>=0.75){ perfil='VOLÁTIL'; base=m12; ss=P.ssPic; } else { perfil='ESTÁVEL'; base=m12; ss=P.ssEst; } }
+      // 📉 QUEDA SUSTENTADA (CEO 10/12/26, caso SM2-2280NVME-128G): a tendência só agia para
+      // CIMA (≥1,4 → m3). Para baixo a base continuava sendo a m12, que carrega o pico velho:
+      // o produto caiu de 233 un (jan/26) para ~14/mês e o sistema comprava para 41,5 — com
+      // 184 em estoque, 13 meses de cobertura. Agora tend ≤ tendQueda troca a base pela MEDIANA
+      // de {m3, m6, m12}: o valor do meio ignora o pico sem obedecer cegamente ao último
+      // trimestre. Só em ESTÁVEL/VOLÁTIL (onde a base é a m12) e só para BAIXO.
+      // O colchão de segurança do perfil fica como está — agora sobre uma base honesta.
+      let quedaTxt=null;
+      if((perfil==='ESTÁVEL'||perfil==='VOLÁTIL')&&(P.tendQueda||0)>0&&tend!=null&&tend<=P.tendQueda&&base>0){
+        const m6q=serie.slice(-6).reduce((a,b)=>a+b,0)/6;
+        const med=[m3,m6q,m12].sort((a,b)=>a-b)[1];
+        if(med>0&&med<base){
+          quedaTxt=`📉 queda sustentada (tendência ${nf1.format(tend)}) — base ${nf1.format(base)}→${nf1.format(med)} (mediana m3 ${nf1.format(m3)} · m6 ${nf1.format(m6q)} · m12 ${nf1.format(m12)})`;
+          base=med;
+        }
+      }
       const serieL=mesesF.map(m=>ML[p.cod]?.[m]||0);
       const lot12=serieL.reduce((s,x)=>s+x,0)/12;
       // 🏭▲ aceleração de LOTÃO (CEO 03/11/26): lotão não tem perfil/tendência (grumoso demais
@@ -4019,7 +4037,7 @@ async function rodaPedido(){
       }
       const folgaHoje=base>0?saldo/base:(saldo>0?Infinity:0);
       const folgaCheg=base>0?(saldo+traTot+sug-base*horiz)/base:null;
-      const flags=[]; if(bkl>0) flags.push(`🧾 ${nf.format(Math.round(bkl))} un VENDIDAS aguardando estoque — peds: ${bk.peds}`); if(exM>0) flags.push(`🚀 lançamento: +${exM}m no alvo (${exI.por})`); if(censura) flags.push(censura); if(reclasTxt) flags.push(reclasTxt); if(contraTxt) flags.push(contraTxt); if(ajusteTxt) flags.push(ajusteTxt); if(lotTxt) flags.push(lotTxt); if(lotAcelTxt) flags.push(lotAcelTxt); if(tripTxt) flags.push(tripTxt); if(fimTxt) flags.push(fimTxt);
+      const flags=[]; if(bkl>0) flags.push(`🧾 ${nf.format(Math.round(bkl))} un VENDIDAS aguardando estoque — peds: ${bk.peds}`); if(exM>0) flags.push(`🚀 lançamento: +${exM}m no alvo (${exI.por})`); if(censura) flags.push(censura); if(reclasTxt) flags.push(reclasTxt); if(contraTxt) flags.push(contraTxt); if(quedaTxt) flags.push(quedaTxt); if(ajusteTxt) flags.push(ajusteTxt); if(lotTxt) flags.push(lotTxt); if(lotAcelTxt) flags.push(lotAcelTxt); if(tripTxt) flags.push(tripTxt); if(fimTxt) flags.push(fimTxt);
       if(base>0&&(saldo+trs.filter(t=>{const dd=dMs(t.d);return dd!=null&&dd<=hojeMs+P.lead*864e5;}).reduce((s,t)=>s+t.q,0))<base*(P.lead/30.44)) flags.push('🔴 rompe antes do lead');
       if(novoRamp) flags.push('🟡 novo — validar manual');
       if(base>0&&folgaHoje>8&&sug===0) flags.push('⚪ excesso');
