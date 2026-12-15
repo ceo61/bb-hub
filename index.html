@@ -331,7 +331,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261210-185251';
+const BUILD='20261215-123635';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -6509,19 +6509,8 @@ async function ctrlIaCarrega(){
         if(rows.length){ CTRL_IA.bgt30data=d; rows.forEach(r=>CTRL_IA.bgt30[r.cod]=r); }
       }
     }
-    // 🔔 BGT dia-a-dia p/ o gatilho (CEO 03/12/26): a mudança de BGT compara o dia ATUAL com o
-    // DIA ÚTIL ANTERIOR — segunda compara com sexta; sáb/dom ignorados (não mexemos preço no fim
-    // de semana). Carrega as 1–2 datas de referência possíveis (leitura atual de hoje ou de ontem).
-    CTRL_IA.bgtRef={};
-    {
-      const dstr=d=>d.toISOString().slice(0,10);
-      const hj=new Date(); hj.setHours(12,0,0,0);
-      const ont=new Date(hj); ont.setDate(ont.getDate()-1);
-      for(const d of new Set([prevBizDay(dstr(hj)), prevBizDay(dstr(ont))])){
-        const rows=await tudo('fato_concorrencia',{select:'cod,cc_avista',eq:[['data',d]]});
-        if(rows.length){ const mp={}; rows.forEach(r=>mp[r.cod]=+r.cc_avista||null); CTRL_IA.bgtRef[d]=mp; }
-      }
-    }
+    // 🔔 BGT (CEO 15/12/26): o gatilho compara a BGT de hoje com a BGT VISTA na última avaliação (ctrl_visto) — não precisa
+    // mais da leitura do dia útil anterior (regra de 03/12/26, que só valia no dia da mudança).
     // BGT 'fora do ar': concorrencia_atual só traz quem foi rastreado ontem/hoje (CEO 01/12/26 — sem rastreio = concorrente
     // sem o produto). concorrencia_ultima guarda o último preço de todos os tempos, só para informar desde quando sumiu.
     CTRL_IA.ult={}; (await tudo('concorrencia_ultima',{select:'cod,data,cc_avista,cc_b2b',eq:[]}).catch(()=>[])).forEach(r=>{ if(!st.ccMap?.[r.cod]) CTRL_IA.ult[r.cod]=r; });
@@ -6536,32 +6525,31 @@ function ctrlIaBadge(cod){
     h+=` <span class="chip" style="padding:1px 6px;color:${dc};border-color:${dc}" title="última rodada da inteligência: ${new Date(r.criado_em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})} · regra ${esc(r.regra||'')} · IA ${esc(ia.veredito||'—')} · ${esc(r.decisao)}">🧠 ${new Date(r.criado_em).toLocaleDateString('pt-BR').slice(0,5)} · ${esc(r.decisao)}</span>`; }
   if(CTRL_IA.gatilho[cod]){ const v=CTRL_IA.visto[cod], dh=d=>new Date(d).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
     const ref=v?`na última avaliação (${dh(v.visto_em)}${v.autor&&!/backfill/.test(v.autor)?' · '+esc(String(v.autor).split('@')[0]):''})`:(CTRL_IA.runs[cod]?`na última rodada da inteligência (${dh(CTRL_IA.runs[cod].criado_em)})`:'na última avaliação');
-    h+=` <span class="chip" style="padding:1px 6px;color:var(--crit);border-color:var(--crit);font-weight:700" title="voltou antes das +200 views por um FATO NOVO — mudou depois do que estava na tela ${ref}; o mesmo motivo não traz de volta (CEO 09/12/26). BGT: mudou ≥ 2% hoje × o dia útil anterior (segunda ↔ sexta) e também × a BGT vista · folga: cruzou 1 mês · MC s1/30d: caiu abaixo de 100% e estava acima quando foi visto">🔔 rever: ${esc(CTRL_IA.gatilho[cod])}</span>`; }
+    h+=` <span class="chip" style="padding:1px 6px;color:var(--crit);border-color:var(--crit);font-weight:700" title="voltou antes das +200 views por um FATO NOVO — mudou depois do que estava na tela ${ref}; o mesmo motivo não traz de volta (CEO 09/12/26). BGT: a de hoje está ≥ 2% diferente da que estava na tela na avaliação, ou saiu do ar / apareceu — fica até alguém avaliar (CEO 15/12/26) · folga: cruzou 1 mês · MC s1/30d: caiu abaixo de 100% e estava acima quando foi visto">🔔 rever: ${esc(CTRL_IA.gatilho[cod])}</span>`; }
   return `<span data-iab="${esc(cod)}">${h}</span>`;
 }
 function ctrlIaBadgeAtualiza(cod){ const el=document.querySelector(`[data-iab="${CSS.escape(cod)}"]`); if(el) el.outerHTML=ctrlIaBadge(cod); }   // chip da linha acompanha rodada/decisão sem recarregar (CEO 02/12/26)
 /* --- funil (CEO 02/12/26; 04/12/26: só +200 views, sem espera de dias; 09/12/26: "já visto"): produto AVALIADO (decidiu o parecer,
    ✓ revisado, ação de preço) vai para ⏳ Aguardando até juntar +200 views (view revisao_pendente). Antes disso só volta para
    🎯 Para avaliar por um FATO NOVO — algo que mudou depois do que estava na tela na avaliação (tabela ctrl_visto, que o banco
-   grava a cada avaliação): BGT mudou ≥ 2% HOJE × o dia útil anterior (segunda ↔ sexta — CEO 03/12/26) E também × a BGT vista;
+   grava a cada avaliação): BGT de hoje ≥ 2% diferente da BGT vista, ou saiu do ar / apareceu (CEO 15/12/26: fica até alguém avaliar);
    folga cruzou 1 mês (params.cob_critica — CEO 08/12/26); MC s1/30d caiu abaixo de 100% e estava ≥ 100% quando foi visto.
    O MESMO motivo não traz de volta (CEO 09/12/26, caso BB11-DE111) — nem parecer novo: rodada feita em produto ⏳ fica debaixo
    dele no ⏳ Aguardando, sem voltar para 🎯. Sem registro do visto (avaliação antiga), compara com a última rodada. --- */
 function ctrlIaGatilho(m, r, v){
   const f0=v||r?.proposta?.fatos; if(!f0) return null; const f=ctrlIaFatos(m); const out=[];
-  const pct=v=>(v>0?'+':'')+(v*100).toFixed(0)+'%', d2=v=>Math.min(v,99).toFixed(2).replace('.',','), dm=d=>d?new Date(d+'T12:00:00').toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'}):'—';
-  // BGT (CEO 03/12/26): compara o dia da leitura ATUAL com o DIA ÚTIL ANTERIOR — segunda ↔ sexta,
-  // sáb/dom fora (não mexemos preço no fim de semana). NUNCA com a data da rodada: queda de
-  // anteontem que seguiu igual ontem/hoje não pode disparar de novo. Dia de referência sem
-  // coleta = sem comparação (não inventa referência mais antiga).
-  const baseD=f.bgt_data||new Date().toISOString().slice(0,10);
-  const refD=prevBizDay(baseD), refMp=CTRL_IA.bgtRef[refD];
-  // … e (CEO 09/12/26) a BGT de hoje tem de ser outra (≥ 2%, ou sair/voltar do ar) que a que estava na tela na última avaliação
-  const vb=v?(+v.bgt||null):null, bgtNova=!v||(vb==null)!==(!f.bgt)||(vb!=null&&f.bgt&&Math.abs(f.bgt/vb-1)>=0.02);
-  if(refMp&&bgtNova){ const b0=refMp[m.cod]||null;
-    if(b0&&f.bgt){ const v=f.bgt/b0-1; if(Math.abs(v)>=0.02) out.push(`BGT ${rf2.format(b0)}→${rf2.format(f.bgt)} (${pct(v)} vs ${dm(refD)})`); }
-    else if(b0&&!f.bgt) out.push(`BGT saiu do ar (${dm(refD)} estava ${rf2.format(b0)})`);
-    else if(!b0&&f.bgt) out.push(`BGT voltou: ${rf2.format(f.bgt)} (sem leitura em ${dm(refD)})`);
+  const pct=v=>(v>0?'+':'')+(v*100).toFixed(0)+'%', d2=v=>Math.min(v,99).toFixed(2).replace('.',',');
+  // BGT (CEO 15/12/26): a BGT de HOJE × a que estava na tela na última avaliação (o visto; sem visto, a da última rodada) —
+  // mudou ≥ 2%, saiu do ar ou apareceu. O 🔔 fica ligado até alguém avaliar: a avaliação grava a BGT nova no visto, então o
+  // mesmo motivo não volta. Antes (03–14/12) valia só no dia da mudança (hoje × dia útil anterior): quem não era avaliado no
+  // dia voltava calado para o ⏳, e a troca do link da BGT no Protheus (o Hub regrava a semana com o link novo) nunca
+  // disparava — casos das telas de 12/12 e da N140BGE-E43. Sem nenhuma BGT carregada (falha de carga), não compara.
+  let ccOk=false; for(const _ in (st.ccMap||{})){ ccOk=true; break; }
+  if(ccOk){ const b0=+f0.bgt||null, b1=+f.bgt||null, qd=v?.visto_em||r?.criado_em;
+    const dq=qd?new Date(qd).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'}):'—';
+    if(b0&&b1){ const x=b1/b0-1; if(Math.abs(x)>=0.02) out.push(`BGT ${rf2.format(b0)}→${rf2.format(b1)} (${pct(x)} vs avaliação de ${dq})`); }
+    else if(b0&&!b1) out.push(`BGT saiu do ar (na avaliação de ${dq} estava ${rf2.format(b0)})`);
+    else if(!b0&&b1) out.push(`BGT nova: ${rf2.format(b1)} (a avaliação de ${dq} não registrou BGT)`);
   }
   const crG=+ctrlIaParams(f.grupo).cob_critica||1;   // folga cruzou a faixa crítica (CEO 08/12/26: < 1 mês; antes o gatilho era 0,5)
   const c0=f0.cob!=null?+f0.cob:null;
