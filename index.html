@@ -331,7 +331,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261215-123635';
+const BUILD='20261215-124702';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -5033,7 +5033,7 @@ async function renderSugestoes(){
         ${mcCell(m.cod,'002')}
         ${rmcCell(m)}
         <td>${m.p_site_de?rf2.format(m.p_site_de):'—'}</td>
-        <td><span data-ph="${esc(m.cod)}|002" title="clique: evolução de preço 90d — Site" style="cursor:pointer">${m.p_site_por?rf2.format(m.p_site_por):'—'}<br><b style="border-bottom:1px dotted var(--muted)">${rf2.format(m.p_site)}</b> <span class="gr">PIX</span></span><br><span class="gr">mk ${nf1.format(m.mk_site)}× · alvo ${m._alvo?nf1.format(m._alvo)+'×':'—'}</span>${(bb=>bb&&bb.real_novo?`<br><span style="font-size:11.5px;font-weight:800;color:var(--accent)" title="o PIX acima é o preço PADRÃO (tabela cheia) — NA LOJA agora vale o BF: −${(+bb.desconto).toFixed(0)}% (gerido na página 🖤 — volta ao padrão após 05/12)">🖤 BF: ${rf2.format(+bb.real_novo)}</span>`:'')(st.bfBase?.[m.cod])}${(cc=>cc&&cc.cc_avista?`<br><span title="concorrente BGT (à vista B2C) em ${new Date(cc.data+'T12:00:00').toLocaleDateString('pt-BR')}" style="font-size:11px;font-weight:600;color:${m.p_site&&+m.p_site>+cc.cc_avista?'var(--crit)':'var(--good)'}">BGT ${rf2.format(cc.cc_avista)}</span>`:'')(st.ccMap[m.cod])}${ctrlIaBgtDelta(m.cod)}</td>
+        <td><span data-ph="${esc(m.cod)}|002" title="clique: evolução de preço 90d — Site" style="cursor:pointer">${m.p_site_por?rf2.format(m.p_site_por):'—'}<br><b style="border-bottom:1px dotted var(--muted)">${rf2.format(m.p_site)}</b> <span class="gr">PIX</span></span><br><span class="gr">mk ${nf1.format(m.mk_site)}× · alvo ${m._alvo?nf1.format(m._alvo)+'×':'—'}</span>${(bb=>bb&&bb.real_novo?`<br><span style="font-size:11.5px;font-weight:800;color:var(--accent)" title="o PIX acima é o preço PADRÃO (tabela cheia) — NA LOJA agora vale o BF: −${(+bb.desconto).toFixed(0)}% (gerido na página 🖤 — volta ao padrão após 05/12)">🖤 BF: ${rf2.format(+bb.real_novo)}</span>`:'')(st.bfBase?.[m.cod])}${(cc=>cc&&cc.cc_avista?`<br><span title="concorrente BGT (à vista B2C) em ${new Date(cc.data+'T12:00:00').toLocaleDateString('pt-BR')}" style="font-size:11px;font-weight:600;color:${m.p_site&&+m.p_site>+cc.cc_avista?'var(--crit)':'var(--good)'}">BGT ${rf2.format(cc.cc_avista)}</span>`:'')(st.ccMap[m.cod])}${ctrlIaBgtDelta(m.cod)}${ctrlLinkBgtBtn(m.cod)}</td>
         ${mcCell(m.cod,'005')}
         <td>${m.p_marketplace?`<span data-ph="${esc(m.cod)}|005" title="clique: evolução de preço 90d — ML" style="cursor:pointer;border-bottom:1px dotted var(--muted)">${rf2.format(m.p_marketplace)}</span>`:'—'}<br><span class="gr">${m.mk_marketplace?'mk líq '+nf1.format(m.mk_marketplace)+'×':''}${m._alvoM?' · alvo '+nf1.format(m._alvoM)+'×':''}</span></td>`;
       tb.appendChild(tr);
@@ -6514,6 +6514,10 @@ async function ctrlIaCarrega(){
     // BGT 'fora do ar': concorrencia_atual só traz quem foi rastreado ontem/hoje (CEO 01/12/26 — sem rastreio = concorrente
     // sem o produto). concorrencia_ultima guarda o último preço de todos os tempos, só para informar desde quando sumiu.
     CTRL_IA.ult={}; (await tudo('concorrencia_ultima',{select:'cod,data,cc_avista,cc_b2b',eq:[]}).catch(()=>[])).forEach(r=>{ if(!st.ccMap?.[r.cod]) CTRL_IA.ult[r.cod]=r; });
+    // 🔗 link da BGT no Protheus (espelho bgt_link, copiado do SB1060 a cada 2 h) + pedidos de troca feitos na CTRL (CEO 15/12/26)
+    CTRL_IA.link={}; (await tudo('bgt_link',{select:'cod,link',eq:[]}).catch(()=>[])).forEach(r=>CTRL_IA.link[r.cod]=r.link);
+    CTRL_IA.linkPed={}; (await tudo('ctrl_link_bgt',{eq:[],mod:q=>q.gte('criado_em',new Date(Date.now()-30*864e5).toISOString()).order('criado_em',{ascending:false})}).catch(()=>[]))
+      .forEach(r=>{ if(!CTRL_IA.linkPed[r.cod]) CTRL_IA.linkPed[r.cod]=r; });
     CTRL_IA.ok=true;
   }catch(e){ console.warn('ctrl_ia:', e); }
 }
@@ -6610,6 +6614,95 @@ async function ctrlIaFresco(cods, out){
 }
 function ctrlIaForaDoAr(cod){ const u=CTRL_IA.ult[cod]; if(!u||!u.cc_avista||st.ccMap?.[cod]) return ''; const d=new Date(u.data+'T12:00:00'), dias=Math.round((Date.now()-d)/864e5);
   return `<br><span class="gr" style="color:var(--muted)" title="a BGT não rastreia este produto desde ${d.toLocaleDateString('pt-BR')} (${dias} dias): o concorrente ficou sem ele — o último preço visto foi ${rf2.format(u.cc_avista)}, mas NÃO vale como referência">BGT fora do ar desde ${d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})} <s>${rf2.format(u.cc_avista)}</s></span>`; }
+/* --- 🔗 link da BGT direto da CTRL (CEO 15/12/26: "a pessoa coloca o link e você grava lá no Protheus"). O pedido vai para
+   ctrl_link_bgt; o robô (etl/link_bgt.py, chamado pelo executor de preços a cada 2 min) confere a página na Bringit (abre? é página
+   de produto?), guarda o link antigo e grava SB1060.B1_XLNKBGT. 'NAO TEM' = a Bringit não vende o produto. A BGT nova chega com a
+   próxima coleta; se mudar ≥ 2% da vista na avaliação, o 🔔 traz o produto de volta. --- */
+const LK_RE=/^https:\/\/www\.bringit\.com\.br\/[A-Za-z0-9._~%\/-]+\.html$/;
+function ctrlLinkNorm(s){ s=String(s||'').trim(); if(/^n[aã]o\s+tem$/i.test(s)) return 'NAO TEM';
+  s=s.split('#')[0].split('?')[0].trim(); if(/^www\./i.test(s)) s='https://'+s;
+  return s.replace(/^http:\/\//i,'https://').replace(/^https:\/\/bringit\.com\.br\//i,'https://www.bringit.com.br/'); }
+const lkNaoTem=l=>/^n[aã]o\s+tem$/i.test(String(l||'').trim());
+const lkDh=d=>d?new Date(d).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'—';
+function ctrlLinkBgtBtn(cod){
+  const p=CTRL_IA.linkPed?.[cod], lk=CTRL_IA.link?.[cod]||'', nt=lkNaoTem(lk), rec=t=>t&&Date.now()-new Date(t).getTime()<3*864e5;
+  const tt=lk?(nt?'no Protheus: a Bringit NÃO TEM este produto':'link da BGT no Protheus: '+lk):'sem link da BGT no Protheus';
+  let s='';
+  if(p?.status==='executar') s=` <span style="color:var(--warn);font-size:11px" title="link novo na fila — o robô confere a página e grava no Protheus em até 2 min">⏳</span>`;
+  else if(p?.status==='erro'&&rec(p.criado_em)) s=` <span style="color:var(--crit);font-size:11px" title="o link novo NÃO foi gravado: ${esc(p.obs||'')}">⚠</span>`;
+  else if(p?.status==='executado'&&rec(p.executado_em)) s=` <span style="color:var(--good);font-size:11px" title="link novo gravado no Protheus em ${lkDh(p.executado_em)} — a BGT nova aparece com a próxima coleta">✓</span>`;
+  return `<span data-lkw="${esc(cod)}"> <span data-lkbgt="${esc(cod)}" title="${esc(tt)} — clique para ver ou trocar" style="cursor:pointer;font-size:11px;opacity:${lk&&!nt?1:.5}">🔗</span>${s}</span>`;
+}
+function ctrlLinkBgtAtualiza(cod){ document.querySelectorAll(`[data-lkw="${CSS.escape(cod)}"]`).forEach(el=>el.outerHTML=ctrlLinkBgtBtn(cod)); }
+if(!window._lkBgtClick){ window._lkBgtClick=1;   // captura: o clique no 🔗 não marca/abre a linha
+  document.addEventListener('click',e=>{ const el=e.target.closest?.('[data-lkbgt]'); if(!el) return; e.preventDefault(); e.stopPropagation(); ctrlLinkBgtAbre(el.dataset.lkbgt); }, true); }
+async function ctrlLinkBgtAbre(cod){
+  const m=CTRL_IA.mapa?.[cod]||{}, lk=CTRL_IA.link?.[cod]||'', nt=lkNaoTem(lk), cc=st.ccMap?.[cod], u=CTRL_IA.ult?.[cod];
+  let ov=document.getElementById('lkModal'); if(!ov){ ov=document.createElement('div'); ov.id='lkModal'; document.body.appendChild(ov); }
+  ov.className='aclov'; ov.onclick=ev=>{ if(ev.target===ov) ov.remove(); };
+  if(!window._lkEsc){ window._lkEsc=1; document.addEventListener('keydown',e=>{ if(e.key==='Escape') document.getElementById('lkModal')?.remove(); }); }
+  const atual=lk?(nt?'<b>NAO TEM</b> <span class="gr">(a Bringit não vende este produto)</span>':`<a href="${esc(lk)}" target="_blank" rel="noopener noreferrer" style="word-break:break-all">${esc(lk)}</a>`):'<span class="gr">sem link</span>';
+  const bgt=cc?.cc_avista?`BGT na CTRL: <b>${rf2.format(+cc.cc_avista)}</b> à vista · leitura de ${new Date(cc.data+'T12:00:00').toLocaleDateString('pt-BR')}`:(u?.cc_avista?`BGT fora do ar desde ${new Date(u.data+'T12:00:00').toLocaleDateString('pt-BR')}`:'sem BGT na CTRL');
+  const q=encodeURIComponent(/^LCD/.test(m.grupo||'')?cod:String(m.descricao||cod).slice(0,60));
+  ov.innerHTML=`<div class="aclcard" style="width:min(720px,96vw)">
+    <div style="display:flex;justify-content:space-between;gap:12px;align-items:baseline"><h3 style="margin:0">🔗 Link da BGT · ${esc(cod)}</h3><span class="gr" style="cursor:pointer;font-size:18px" id="lkX" title="fechar">✕</span></div>
+    ${m.descricao?`<div class="gr" style="margin:2px 0 10px">${esc(m.descricao)}</div>`:''}
+    <div style="margin:6px 0">No Protheus agora: ${atual}</div>
+    <div style="margin:6px 0">${bgt}</div>
+    <div id="lkPed" style="margin:10px 0" class="gr">lendo os pedidos…</div>
+    <div style="margin-top:12px;font-weight:600">Link novo (página do produto na Bringit)</div>
+    <input type="text" id="lkNovo" placeholder="https://www.bringit.com.br/….html" style="width:100%;margin-top:4px" autocomplete="off" spellcheck="false">
+    <div class="gr" style="margin-top:4px;font-size:12px">Abra o produto certo na Bringit, copie o endereço da barra do navegador e cole aqui · <a href="https://www.bringit.com.br/busca?q=${q}" target="_blank" rel="noopener noreferrer">🔎 procurar na Bringit</a></div>
+    <div id="lkMsg" style="margin-top:8px;min-height:1.2em"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+      <button class="btn" id="lkGrava">Gravar no Protheus</button>
+      <button class="btn" id="lkNT" style="background:var(--surface2);color:var(--ink);border:1px solid var(--hair)">A Bringit não tem este produto</button>
+    </div>
+    <div class="gr" style="margin-top:12px;font-size:12px">O robô confere a página (tem de abrir e ser página de produto), guarda o link antigo e grava no Protheus em até 2 min. A BGT nova chega com a próxima coleta da Bringit, em geral no dia seguinte. Se ela mudar ≥ 2% do que estava na última avaliação, o produto volta para a CTRL com 🔔.</div>
+  </div>`;
+  ov.querySelector('#lkX').onclick=()=>ov.remove();
+  const msg=(h,cor)=>{ const el=ov.querySelector('#lkMsg'); if(el){ el.innerHTML=h; el.style.color=cor||''; } };
+  const pedTxt=p=>{ const ic={executar:'⏳ na fila',executado:'✅ gravado',erro:'⚠ não gravado',cancelado:'✖ cancelado'}[p.status]||esc(p.status);
+    const pg=p.pagina?.nome?` · Bringit: ${esc(p.pagina.nome)}${p.pagina.preco?' · '+rf2.format(+p.pagina.preco)+' cheio':''}${p.pagina.estoque?' · estoque: '+esc(p.pagina.estoque):''}`:'';
+    return `<div style="margin:4px 0">${ic} · ${lkDh(p.criado_em)} · ${esc(String(p.autor||'?').split('@')[0])} · <span style="word-break:break-all">${esc(p.link_novo)}</span>${p.status==='executar'?` · <a href="#" data-lkcanc="${+p.id}">cancelar</a>`:''}${p.obs||pg?`<br><span style="font-size:12px">${esc(p.obs||'')}${pg}</span>`:''}</div>`; };
+  const carregaPed=async()=>{
+    const {data,error}=await sb.from('ctrl_link_bgt').select('*').eq('cod',cod).order('criado_em',{ascending:false}).limit(3);
+    const el=ov.querySelector('#lkPed'); if(!el) return null;
+    if(error){ el.textContent='não consegui ler os pedidos: '+error.message; return null; }
+    el.innerHTML=(data||[]).length?'<b>Últimos pedidos de troca</b>'+data.map(pedTxt).join(''):'';
+    el.querySelectorAll('[data-lkcanc]').forEach(a=>a.onclick=async ev=>{ ev.preventDefault();
+      const {error:e2}=await sb.from('ctrl_link_bgt').update({status:'cancelado'}).eq('id',+a.dataset.lkcanc).eq('status','executar');
+      if(e2) msg('não consegui cancelar: '+esc(e2.message),'var(--crit)'); else { msg('pedido cancelado'); await carregaPed(); } });
+    if(data?.[0]){ CTRL_IA.linkPed=CTRL_IA.linkPed||{}; CTRL_IA.linkPed[cod]=data[0]; ctrlLinkBgtAtualiza(cod); }
+    return data?.[0]||null; };
+  await carregaPed();
+  const b1=ov.querySelector('#lkGrava'), b2=ov.querySelector('#lkNT');
+  const envia=async v=>{
+    b1.disabled=b2.disabled=true;
+    const {data,error}=await sb.from('ctrl_link_bgt').insert({cod, link_novo:v, autor:st.email||null}).select('id').single();
+    if(error){ b1.disabled=b2.disabled=false; return msg('não consegui gravar o pedido: '+esc(error.message),'var(--crit)'); }
+    msg('⏳ Na fila. O robô confere a página e grava no Protheus em até 2 min. Pode fechar esta janela: o 🔗 da linha mostra o resultado.','var(--warn)');
+    const id=data.id, t0=Date.now();
+    const espera=async()=>{ if(!document.body.contains(ov)) return;    // janela fechada: para de olhar
+      const p=await carregaPed();
+      if(p&&p.id===id&&p.status!=='executar'){
+        if(p.status==='executado'){ const {data:bl}=await sb.from('bgt_link').select('link').eq('cod',cod).maybeSingle(); if(bl){ CTRL_IA.link=CTRL_IA.link||{}; CTRL_IA.link[cod]=bl.link; } ctrlLinkBgtAtualiza(cod);
+          msg('✅ Gravado no Protheus. A BGT nova aparece com a próxima coleta da Bringit.','var(--good)'); }
+        else msg('⚠ '+esc(p.obs||'não gravado'),'var(--crit)');
+        b1.disabled=b2.disabled=false; return; }
+      if(Date.now()-t0<5*60e3) setTimeout(espera,15e3);
+      else { msg('O robô ainda não pegou o pedido. Ele é o mesmo que aplica os preços e roda a cada 2 min quando o computador dele está ligado; o 🔗 da linha mostra o resultado quando sair.','var(--muted)'); b1.disabled=b2.disabled=false; } };
+    setTimeout(espera,15e3);
+  };
+  b1.onclick=()=>{ const v=ctrlLinkNorm(ov.querySelector('#lkNovo').value);
+    if(v==='NAO TEM') return envia(v);
+    if(!LK_RE.test(v)||v.length>254) return msg('Cole o endereço da página do produto na Bringit: começa com https://www.bringit.com.br/ e termina em .html','var(--crit)');
+    if(v===ctrlLinkNorm(lk)) return msg('O Protheus já tem este link.','var(--muted)');
+    envia(v); };
+  b2.onclick=()=>{ if(nt) return msg('O Protheus já está marcado como NAO TEM.','var(--muted)');
+    if(confirm(`Marcar ${cod} como "a Bringit não tem este produto"? O link atual sai do Protheus e a CTRL deixa de ter BGT para ele.`)) envia('NAO TEM'); };
+  setTimeout(()=>ov.querySelector('#lkNovo')?.focus(),50);
+}
 function ctrlIaBgtDelta(cod){
   const cc=st.ccMap?.[cod], b=CTRL_IA.bgt30[cod];
   if(!cc||!cc.cc_avista) return ctrlIaForaDoAr(cod);
