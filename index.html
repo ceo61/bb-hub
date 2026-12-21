@@ -333,7 +333,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261220-215759';
+const BUILD='20261220-222432';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -1361,60 +1361,6 @@ async function abrePreco(cod, un, m){
     </div>
     <p class="gr" style="margin:10px 0 0">Δ prat. = variação do praticado vs semana anterior; <b style="color:var(--accent)">destacado</b> quando ≥3% — provável mudança de preço (ou mix de desconto). Praticado ≠ tabela = desconto/negociação. <span style="color:var(--ch4)">Lucro</span> = campo "Lucro Bruto" do BI (receita − impostos − CMV) no canal; Marg. = lucro ÷ faturado.${ehSite?' <span style="color:var(--ch1)">Views</span> = acessos GA4 · Ads = investimento Google Ads no produto (Shopping/PMax) — lucro caiu com views caindo = tráfego; views estável = preço/conversão.':''} A semana corrente (incompleta) fica fora da tabela.</p>`;
   ov.querySelector('#mcX').onclick=()=>ov.remove();
-}
-async function abreNota(cod, m){
-  // anotação de análise → ata individual do analista (bb_nota_produto)
-  let ov=document.getElementById('mcModal');
-  if(!ov){ ov=document.createElement('div'); ov.id='mcModal'; document.body.appendChild(ov); }
-  ov.className='aclov';
-  ov.onclick=ev=>{ if(ev.target===ov) ov.remove(); };
-  if(!window._mcEsc){ window._mcEsc=1; document.addEventListener('keydown',e=>{ if(e.key==='Escape') document.getElementById('mcModal')?.remove(); }); }
-  ov.innerHTML=`<div class="aclcard" style="width:min(600px,94vw)">
-    <div style="display:flex;align-items:center;gap:10px"><h2 style="margin:0;font-size:17px">📝 ${esc(cod)}</h2><span class="gr" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m?.descricao||'')}</span><span id="mcX" style="cursor:pointer;font-size:20px">✕</span></div>
-    <p class="gr" style="margin:6px 0 8px">Vai para a SUA ata de hoje (${new Date().toLocaleDateString('pt-BR')}), com produto e hora. Ctrl+Enter salva.</p>
-    <textarea id="ntTxt" rows="4" placeholder="ex.: acessos caindo ao longo do tempo — investigar Shopping/feed antes de mexer no preço" style="width:100%;resize:vertical;background:var(--surface);color:var(--ink);border:1px solid var(--hair);border-radius:8px;padding:10px;font:inherit;font-size:13.5px"></textarea>
-    <div style="display:flex;gap:10px;margin-top:10px;justify-content:flex-end"><button class="btn" id="ntSalvar">Salvar na ata</button></div>
-    <p class="gr" id="ntMsg" style="margin:8px 0 0"></p>`;
-  ov.querySelector('#mcX').onclick=()=>ov.remove();
-  const ta=ov.querySelector('#ntTxt'); ta.focus();
-  const salva=async()=>{
-    const txt=ta.value.trim(); if(!txt) return;
-    const {data:{user}}=await sb.auth.getUser();
-    const {error}=await sb.from('bb_nota_produto').insert({cod, autor_uid:user.id, texto:txt});
-    const msg=ov.querySelector('#ntMsg');
-    if(error){ msg.textContent='Erro ao salvar: '+error.message; return; }
-    msg.textContent='✅ salvo na ata';
-    setTimeout(()=>{ document.getElementById('mcModal')?.remove(); }, 550);
-  };
-  ov.querySelector('#ntSalvar').onclick=salva;
-  ta.onkeydown=e=>{ if((e.ctrlKey||e.metaKey)&&e.key==='Enter') salva(); };
-}
-async function abreAta(){
-  let ov=document.getElementById('mcModal');
-  if(!ov){ ov=document.createElement('div'); ov.id='mcModal'; document.body.appendChild(ov); }
-  ov.className='aclov';
-  ov.onclick=ev=>{ if(ev.target===ov) ov.remove(); };
-  if(!window._mcEsc){ window._mcEsc=1; document.addEventListener('keydown',e=>{ if(e.key==='Escape') document.getElementById('mcModal')?.remove(); }); }
-  ov.innerHTML='<div class="aclcard" style="width:min(760px,94vw)"><div class="carregando">Carregando ata…</div></div>';
-  const {data:{user}}=await sb.auth.getUser();
-  const d0=new Date(); d0.setHours(0,0,0,0);
-  const {data:rows}=await sb.from('bb_nota_produto').select('id,cod,texto,criado_em').eq('autor_uid',user.id).gte('criado_em',d0.toISOString()).order('criado_em');
-  const hh=t=>new Date(t).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
-  const desc={}; st.radar.forEach(r=>{ if(!desc[r.cod]) desc[r.cod]=r.descricao||''; });
-  ov.querySelector('.aclcard').innerHTML=`
-    <div style="display:flex;align-items:center;gap:10px"><h2 style="margin:0;font-size:17px">🗒 Ata de hoje — ${new Date().toLocaleDateString('pt-BR')}</h2><span class="gr" style="flex:1">${esc(user.email)}</span>${(rows||[]).length?'<button class="btn" id="ataCopiar" style="padding:4px 14px;font-size:12px">copiar</button>':''}<span id="mcX" style="cursor:pointer;font-size:20px">✕</span></div>
-    <div style="margin-top:10px;max-height:60vh;overflow:auto">
-      ${(rows||[]).length?rows.map(r=>`<div style="display:flex;gap:12px;padding:9px 0;border-bottom:1px solid var(--hair);align-items:baseline">
-        <span class="gr" style="flex:none;font-variant-numeric:tabular-nums">${hh(r.criado_em)}</span>
-        <span style="flex:none"><b>${esc(r.cod)}</b><br><span class="gr" style="font-size:11px">${esc((desc[r.cod]||'').slice(0,34))}</span></span>
-        <span style="flex:1;font-size:13.5px">${esc(r.texto)}</span>
-        <span data-del="${r.id}" title="apagar anotação" style="cursor:pointer;color:var(--crit);flex:none">✕</span></div>`).join('')
-      :'<p class="gr">Nenhuma anotação sua hoje — use o 📝 nas linhas dos produtos.</p>'}
-    </div>`;
-  ov.querySelector('#mcX').onclick=()=>ov.remove();
-  const bc=ov.querySelector('#ataCopiar');
-  if(bc) bc.onclick=()=>{ navigator.clipboard.writeText(`ATA ${new Date().toLocaleDateString('pt-BR')} — ${user.email}\n`+rows.map(r=>`${hh(r.criado_em)} · ${r.cod} · ${r.texto}`).join('\n')); bc.textContent='copiado ✓'; };
-  ov.querySelectorAll('[data-del]').forEach(el=>el.onclick=async()=>{ await sb.from('bb_nota_produto').delete().eq('id',el.dataset.del); abreAta(); });
 }
 async function abreExtrato(cod, m, acao){
   // EXTRATO SEMANAL completo do produto (26 semanas fechadas) + preço novo no topo (mesmo fluxo do Aprovar).
@@ -4912,6 +4858,7 @@ async function renderSugestoes(){
         return ['A','B','C','D','E'].map(c=>`<button class="kpi" data-abc="${c}" ${c==='E'?'title="E = sem venda nos últimos 12 meses (site, ML e atacado) — fica fora da curva ABC" ':''}style="padding:7px 14px;${st.sgClasse===c?'border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)':''}">${hoje===c?'📅 ':''}<span class="abcchip abc-${c}" style="margin-left:0">${c}</span> ${c==='E'?'sem venda ':''}<span data-abcn="${c}">…</span></button>`).join('');})()}
       <button class="kpi" id="sgAB" title="produtos com rotação semanal de preço ativa — preço bloqueado para edição manual" style="padding:7px 14px;${st.sgAB?'border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)':''}"><span style="color:var(--accent)">●</span> 🔁 Em teste A/B (<span id="sgABn">…</span>)</button>
       <button class="kpi" id="sgZero" style="padding:7px 14px">📦 <span id="sgZeroLb">ocultar estoque 0</span> (<span id="sgZeroN">…</span>)</button>
+      <button class="kpi" id="sgBgt" style="padding:7px 14px">🔔 mudança BGT (<span id="sgBgtN">…</span>)</button>
       <span style="display:inline-flex;border:1px solid var(--hair);border-radius:10px;overflow:hidden;flex:none">${[
         ['avaliar','🎯 Para avaliar',null,'a fila de trabalho: sem pendência e com evidência suficiente — ordenada por giro/mês'],
         ['aguardando','⏳ Aguardando',true,'mexidos/revisados juntando amostra: voltam à fila ao acumular +200 views desde a movimentação (qualquer categoria, sem espera de dias) — cada linha mostra o progresso, o que foi feito e o ↩ pra desfazer revisão'],
@@ -4920,7 +4867,6 @@ async function renderSugestoes(){
       <button class="kpi" id="sgTudo" style="padding:7px 14px">☑ selecionar tudo</button>
       <button class="btn" id="sgAprovar">Aprovar selecionados (<span id="sgN">0</span>)</button>
       <button class="btn" id="sgIa" style="background:var(--crit);border-color:var(--crit);font-weight:800" title="roda, sobre os produtos marcados no ✓, a regra do grupo + o parecer da IA — e abre o painel para você confirmar ou alterar cada preço">🧠 RODAR A INTELIGÊNCIA (<span id="sgIaN">0</span>)</button>
-      <button class="kpi" id="sgAta" style="padding:7px 14px" title="suas anotações de análise de hoje">🗒 Ata do dia</button>
       <span class="count" id="sgCount"></span>
     </div>
     <div id="sgIaRegras"></div><div id="sgIaPainel"></div>
@@ -4931,11 +4877,13 @@ async function renderSugestoes(){
   // "filtrar X" da faixa do dia: o onclick inline não enxergava renderSugestoes (escopo do módulo) — marcava a curva e não redesenhava (achado 09/12/26)
   document.querySelectorAll('#conteudo [data-filtra]').forEach(s=>s.onclick=()=>{st.sgClasse=s.dataset.filtra;renderSugestoes();});
   $('#sgAB').onclick=()=>{st.sgAB=!st.sgAB;renderSugestoes();};
-  $('#sgAta').onclick=abreAta;
-  document.querySelectorAll('button[data-ver]').forEach(b=>b.onclick=()=>{st.sgVer=b.dataset.ver;st.sgShown=150;renderSugestoes();});
+  // 🔔 mudança BGT (CEO 21/12/26): desligar devolve a curva que estava marcada antes de ligar (se ninguém escolheu outra no meio)
+  const bgtDesliga=()=>{ if(st.sgBgt&&st.sgClasse==null&&st.sgBgtCl) st.sgClasse=st.sgBgtCl; st.sgBgt=false; st.sgBgtCl=null; };
+  document.querySelectorAll('button[data-ver]').forEach(b=>b.onclick=()=>{ if(b.dataset.ver==='aguardando') bgtDesliga();   // ⏳ não tem 🔔 (o 🔔 tira o produto do ⏳)
+    st.sgVer=b.dataset.ver;st.sgShown=150;renderSugestoes();});
   // 🔎 UM filtro só para a tabela e para TODOS os números da barra (CEO 09/12/26: "marcações fantasmas" — a caixinha marcava 1 e a
   // lista vinha vazia: os contadores ignoravam grupo, geração, busca e estoque 0). Cada número = o que a lista mostra se clicar ali.
-  const filtro=(o={})=>{ const F={ab:st.sgAB, ver:VER, classe:st.sgClasse, zero:st.sgSemZero, ...o};
+  const filtro=(o={})=>{ const F={ab:st.sgAB, ver:VER, classe:st.sgClasse, zero:st.sgSemZero, bgt:!!st.sgBgt, ...o};
     const nq=(st.sgQ||'').replace(/[^A-Z0-9]/g,'');
     return m=>{
       if(F.ab&&!st.abCods.has(m.cod)) return false;
@@ -4945,6 +4893,7 @@ async function renderSugestoes(){
       if(st.sgGer&&m.geracao!==st.sgGer) return false;
       if(nq&&!(m.cod+' '+(m.descricao||'')).toUpperCase().replace(/[^A-Z0-9]/g,'').includes(nq)) return false;
       if(F.zero&&!((m._saldo||0)>0)) return false;   // 📦 estoque 0 sai da lista quando o filtro está ligado
+      if(F.bgt&&!CTRL_IA.gatBgt.has(m.cod)) return false;   // 🔔 mudança BGT: só quem voltou com 🔔 pela BGT e ainda não foi reavaliado (CEO 21/12/26)
       return true; }; };
   // 👨‍👦 filho gruda indentado logo abaixo do pai sempre que o pai está na tela (CEO 05/11/26):
   // o filho sai do lugar próprio e entra colado — mesmo que o funil/filtro o escondesse —
@@ -4961,7 +4910,10 @@ async function renderSugestoes(){
     const semCl=filtro({classe:null});
     document.querySelectorAll('#conteudo [data-abcn]').forEach(el=>{ const c=el.dataset.abcn; el.textContent=nf.format(conta(lista, m=>(m._classe||'E')===c&&semCl(m))); });
     const ab=document.getElementById('sgABn'); if(ab) ab.textContent=nf.format(conta(baseDe(VER,true), filtro({ab:true})));
-    const ag=document.querySelector('#conteudo [data-vern="aguardando"]'); if(ag) ag.textContent=nf.format(conta(baseDe('aguardando',false), filtro({ab:false, ver:'aguardando'})));
+    // ⏳: clicar desliga o 🔔 mudança BGT e devolve a curva de antes — o número já conta assim
+    const ag=document.querySelector('#conteudo [data-vern="aguardando"]'); if(ag) ag.textContent=nf.format(conta(baseDe('aguardando',false), filtro({ab:false, ver:'aguardando', bgt:false, classe:(st.sgBgt&&st.sgClasse==null&&st.sgBgtCl)?st.sgBgtCl:st.sgClasse})));
+    // 🔔 mudança BGT = o que a lista mostra ao ligar: todas as curvas; no ⏳ a tela vai para 🎯 Para avaliar
+    { const v2=VER==='aguardando'?'avaliar':VER; ctrlBgtBtn(conta(baseDe(v2, st.sgAB), filtro({classe:null, bgt:true, ver:v2}))); }
   };
   const desenha=()=>{
     const rows0=lista.filter(filtro({zero:false}));
@@ -5021,7 +4973,7 @@ async function renderSugestoes(){
       const tr=document.createElement('tr');
       if(m._nivel>0) tr.style.background='color-mix(in srgb, var(--lar) 5%, transparent)';
       tr.innerHTML=`<td style="text-align:center"><input type="checkbox" data-cod="${esc(m.cod)}" ${st.sgSel.has(m.cod)?'checked':''} style="width:16px;height:16px"></td>
-        <td style="text-align:left;white-space:nowrap${m._nivel>0?';padding-left:'+(10+m._nivel*20)+'px':''}">${m._nivel>0?`<span style="color:var(--lar);font-weight:800" title="variação (filho) de ${esc((st.famFilho[m.cod]||[])[0]||'')} — vendida DENTRO da página do pai, logo acima">↳</span> `:''}<span class="cod" data-mc="${esc(m.cod)}" style="cursor:pointer;border-bottom:1px dotted var(--muted)" title="${esc(m.descricao||'')} — clique: raio-X de MC por canal">${esc(m.cod)}</span><span class="abcchip abc-${m._classe||'E'}" title="${m._classe?`curva ${m._classe} da venda 12m`:'E — sem venda nos últimos 12 meses'}">${m._classe||'E'}</span> <span data-ext="${esc(m.cod)}" title="extrato semanal completo — 26 semanas (saldo, folga, preços, BGT, vendas, conversão, ads, lucro) + preço novo" style="cursor:pointer;opacity:.7">📊</span> <span data-nota="${esc(m.cod)}" title="anotar na ata do dia" style="cursor:pointer;opacity:.65">📝</span> ${VER==='aguardando'
+        <td style="text-align:left;white-space:nowrap${m._nivel>0?';padding-left:'+(10+m._nivel*20)+'px':''}">${m._nivel>0?`<span style="color:var(--lar);font-weight:800" title="variação (filho) de ${esc((st.famFilho[m.cod]||[])[0]||'')} — vendida DENTRO da página do pai, logo acima">↳</span> `:''}<span class="cod" data-mc="${esc(m.cod)}" style="cursor:pointer;border-bottom:1px dotted var(--muted)" title="${esc(m.descricao||'')} — clique: raio-X de MC por canal">${esc(m.cod)}</span><span class="abcchip abc-${m._classe||'E'}" title="${m._classe?`curva ${m._classe} da venda 12m`:'E — sem venda nos últimos 12 meses'}">${m._classe||'E'}</span> <span data-ext="${esc(m.cod)}" title="extrato semanal completo — 26 semanas (saldo, folga, preços, BGT, vendas, conversão, ads, lucro) + preço novo" style="cursor:pointer;opacity:.7">📊</span> ${VER==='aguardando'
           ?(revMap[m.cod]?`<span data-undorev="${revMap[m.cod].id}" title="revisado por ${esc(revMap[m.cod].aprovado_por||'')} em ${new Date(revMap[m.cod].criado_em).toLocaleDateString('pt-BR')} — clique para DESFAZER (volta pra fila)" style="cursor:pointer;color:var(--warn);font-weight:700">↩</span>`:'')
           :`<span data-rev="${esc(m.cod)}" title="conferi e está OK — volta à fila ao juntar +200 views" style="cursor:pointer;color:var(--good);font-weight:700;opacity:.75">✓</span>`}<br><span class="gr">${esc(m.grupo||'')}</span>${ctrlIaBadge(m.cod)}${(VER==='aguardando'&&execMap[m.cod])?(e=>`<br><span class="gr" style="color:var(--accent)"${e.justificativa?` title="${esc(e.justificativa)} — ${esc(e.aprovado_por||'')}"`:''}>⚡ ${e.preco_sugerido!=null?rf2.format(e.preco_atual)+'→'+rf2.format(e.preco_sugerido):''}${e.atac_sugerido!=null?' · atac→'+rf2.format(e.atac_sugerido):''}${e.ml_sugerido!=null?' · ml→'+rf2.format(e.ml_sugerido):''} · ${new Date(e.executado_em).toLocaleDateString('pt-BR').slice(0,5)}</span>${e.justificativa?`<br><span class="gr cel-quebra" style="font-style:italic">“${esc(e.justificativa.slice(0,70))}${e.justificativa.length>70?'…':''}”</span>`:''}`)(execMap[m.cod]):''}${(VER==='aguardando'&&ocultosMov[m.cod])?(r=>{const dias=Math.floor((Date.now()-new Date(r.mov_em).getTime())/864e5);return `<br><span class="gr" style="color:var(--warn)" title="volta à fila quando completar 200 views desde a movimentação (sem espera mínima de dias — CEO 04/12/26)">⏳ ${nf.format(r.views_desde)}/200 views · há ${nf.format(dias)} dia(s)</span>`;})(ocultosMov[m.cod]):''}</td>
         ${st.sgAB?(t=>t?`<td style="white-space:nowrap"><span style="background:var(--accent-soft);color:var(--accent);padding:1px 8px;border-radius:9px;font-size:11px;font-weight:700">${t.modo==='diario'?'🌗 diário':'🔁 semanal'}</span></td><td style="white-space:nowrap;font-size:12px">${new Date(t.criado_em).toLocaleDateString('pt-BR')}<br><span class="gr" style="font-size:10.5px">${Math.max(1,Math.round((Date.now()-new Date(t.criado_em))/864e5))}d</span></td>`:'<td>—</td><td>—</td>')(st.abInfo?.[m.cod]):''}
@@ -5048,7 +5000,6 @@ async function renderSugestoes(){
       if(cb) cb.checked=true; $('#sgN').textContent=st.sgSel.size; };
     document.querySelectorAll('#sgRows .cod[data-mc]').forEach(el=>el.onclick=e=>{e.stopPropagation();abreMC(el.dataset.mc, MB[el.dataset.mc]);});
     document.querySelectorAll('#sgRows [data-ph]').forEach(el=>el.onclick=e=>{e.stopPropagation();const [cod,un]=el.dataset.ph.split('|');abrePreco(cod, un, MB[cod]);});
-    document.querySelectorAll('#sgRows [data-nota]').forEach(el=>el.onclick=e=>{e.stopPropagation();abreNota(el.dataset.nota, MB[el.dataset.nota]);});
     document.querySelectorAll('#sgRows [data-ext]').forEach(el=>el.onclick=e=>{e.stopPropagation();abreExtrato(el.dataset.ext, MB[el.dataset.ext]);});
     document.querySelectorAll('#sgRows [data-rev]').forEach(el=>el.onclick=async e=>{e.stopPropagation();
       const cod=el.dataset.rev, m=MB[cod]||{};
@@ -5106,6 +5057,11 @@ async function renderSugestoes(){
   $('#sgG').onchange=e=>{st.sgG=e.target.value;st.sgShown=150;desenha();ctrlIaRegras();ctrlIaFilaAtualiza(out);};
   $('#sgGer').onchange=e=>{st.sgGer=e.target.value;st.sgShown=150;desenha();};
   { const bz=$('#sgZero'); if(bz) bz.onclick=()=>{ st.sgSemZero=!st.sgSemZero; try{ localStorage.setItem('ctrlSemZero', st.sgSemZero?'1':'0'); }catch(e){} st.sgShown=150; desenha(); }; }   // 📦 liga/desliga o filtro de estoque 0
+  { const bb=$('#sgBgt'); if(bb) bb.onclick=()=>{   // 🔔 mudança BGT (CEO 21/12/26): ligar = todas as curvas e sai do ⏳; desligar = volta a curva de antes
+      st.sgShown=150; let refaz=false;
+      if(!st.sgBgt){ st.sgBgt=true; st.sgBgtCl=st.sgClasse||null; if(st.sgClasse){ st.sgClasse=null; refaz=true; } if(VER==='aguardando'){ st.sgVer='avaliar'; refaz=true; } }
+      else { refaz=!!(st.sgClasse==null&&st.sgBgtCl); bgtDesliga(); }
+      refaz?renderSugestoes():desenha(); }; }
   document.querySelectorAll('#conteudo th.ord').forEach(th=>th.onclick=()=>{
     const c=th.dataset.c;
     if(st.sgCol===c) st.sgDir=-st.sgDir;               // 2º clique inverte
@@ -6492,7 +6448,7 @@ clique: abrir na CTRL (extrato semanal)</title></circle>`; }
    ✅ Confirmar (vira ação de preço — mesmo fluxo do "Aprovar selecionados") · ✏️ Alterar (abre o extrato com o preço
    proposto nas caixas) · ✖ Descartar. Nada muda na loja sem passar pela fila de revisão da CTRL.
    Tabelas: ctrl_ia_regras (grupo → regras/params), ctrl_ia_teste (cod → grupo de teste A/B), ctrl_ia_runs (rodadas). */
-const CTRL_IA = {regras:{}, teste:{}, runs:{}, bgt30:{}, bgt30data:null, bgtRef:{}, ult:{}, gatilho:{}, itens:{}, hist:{}, visto:{}, mov:{}, espera:new Set(), ok:false, painel:[], rodando:false};
+const CTRL_IA = {regras:{}, teste:{}, runs:{}, bgt30:{}, bgt30data:null, bgtRef:{}, ult:{}, gatilho:{}, gatBgt:new Set(), itens:{}, hist:{}, visto:{}, mov:{}, espera:new Set(), ok:false, painel:[], rodando:false};
 // dia útil anterior: volta 1 dia e pula sábado/domingo (segunda → sexta) — régua do gatilho 🔔 (CEO 03/12/26)
 const prevBizDay=s=>{ const d=new Date(s+'T12:00:00'); do{ d.setDate(d.getDate()-1); }while(d.getDay()===0||d.getDay()===6); return d.toISOString().slice(0,10); };
 async function ctrlIaCarrega(){
@@ -6546,7 +6502,7 @@ function ctrlIaBadgeAtualiza(cod){ const el=document.querySelector(`[data-iab="$
    folga cruzou 1 mês (params.cob_critica — CEO 08/12/26); MC s1/30d caiu abaixo de 100% e estava ≥ 100% quando foi visto.
    O MESMO motivo não traz de volta (CEO 09/12/26, caso BB11-DE111) — nem parecer novo: rodada feita em produto ⏳ fica debaixo
    dele no ⏳ Aguardando, sem voltar para 🎯. Sem registro do visto (avaliação antiga), compara com a última rodada. --- */
-function ctrlIaGatilho(m, r, v){
+function ctrlIaGatilho(m, r, v, info){   // info (opcional): recebe info.bgt = algum motivo é da BGT (filtro 🔔 mudança BGT, CEO 21/12/26)
   const f0=v||r?.proposta?.fatos; if(!f0) return null; const f=ctrlIaFatos(m); const out=[];
   const pct=v=>(v>0?'+':'')+(v*100).toFixed(0)+'%', d2=v=>Math.min(v,99).toFixed(2).replace('.',',');
   // BGT (CEO 15/12/26): a BGT de HOJE × a que estava na tela na última avaliação (o visto; sem visto, a da última rodada) —
@@ -6565,6 +6521,7 @@ function ctrlIaGatilho(m, r, v){
     else if(!b0&&b1) out.push(s0?`BGT voltou a ter estoque: ${rf2.format(b1)} (na avaliação de ${dq} a Bringit estava sem estoque, a ${rf2.format(s0)})`
                                 :`BGT nova: ${rf2.format(b1)} (a avaliação de ${dq} não registrou BGT)`);
   }
+  if(info) info.bgt=out.length>0;   // até aqui só entram motivos da BGT (mudou ≥ 2%, saiu do ar, sem estoque, voltou, nova)
   const crG=+ctrlIaParams(f.grupo).cob_critica||1;   // folga cruzou a faixa crítica (CEO 08/12/26: < 1 mês; antes o gatilho era 0,5)
   const c0=f0.cob!=null?+f0.cob:null;
   if(c0!=null&&f.cob!=null&&((c0<crG)!==(f.cob<crG))) out.push(`folga ${d2(c0)}→${d2(f.cob)} mês (${f0.estoque!=null?Math.round(+f0.estoque):'—'}→${f.estoque} un)`);
@@ -6583,7 +6540,7 @@ function ctrlIaFunil(ocultosMov, out, revp){
   // Decidido (confirmar/alterar/descartar) = revisado: ⏳ até +200 views (CEO 04/12/26), salvo FATO NOVO 🔔 (CEO 09/12/26: vale o visto).
   // ⏳ manda: parecer feito depois da avaliação NÃO traz o produto de volta para 🎯 — fica debaixo dele no ⏳ Aguardando.
   CTRL_IA.out=out; CTRL_IA.mapa={}; out.forEach(m=>CTRL_IA.mapa[m.cod]=m);   // 👨‍👦 linhas da CTRL por código (o parecer do pai deriva os filhos)
-  CTRL_IA.gatilho={}; CTRL_IA.espera=new Set(); CTRL_IA.mov={}; (revp||[]).forEach(x=>CTRL_IA.mov[x.cod]=x);
+  CTRL_IA.gatilho={}; CTRL_IA.gatBgt=new Set(); CTRL_IA.espera=new Set(); CTRL_IA.mov={}; (revp||[]).forEach(x=>CTRL_IA.mov[x.cod]=x);
   for(const k of Object.keys(CTRL_IA.itens)){ if(CTRL_IA.itens[k].decisao) delete CTRL_IA.itens[k]; }   // decididos saem no recarregar (o chip 🧠 fica na linha)
   const velhas=[];
   for(const m of out){ const r=CTRL_IA.runs[m.cod], esp=ocultosMov[m.cod], mv=CTRL_IA.mov[m.cod];
@@ -6595,8 +6552,9 @@ function ctrlIaFunil(ocultosMov, out, revp){
     }
     if(esp){
       // ✓ de HOJE cala o gatilho (CEO 03/12/26); com o visto gravado, o mesmo motivo também não volta amanhã (CEO 09/12/26)
-      const g=new Date(esp.mov_em).toDateString()===new Date().toDateString()?null:ctrlIaGatilho(m, r, CTRL_IA.visto[m.cod]);
-      if(g){ delete ocultosMov[m.cod]; CTRL_IA.gatilho[m.cod]=g; } else CTRL_IA.espera.add(m.cod);
+      const inf={}, g=new Date(esp.mov_em).toDateString()===new Date().toDateString()?null:ctrlIaGatilho(m, r, CTRL_IA.visto[m.cod], inf);
+      // 🔔 mudança BGT (CEO 21/12/26): fica no filtro até a decisão — rodar a IA tira o chip da linha, mas o parecer pendente não é avaliação
+      if(g){ delete ocultosMov[m.cod]; CTRL_IA.gatilho[m.cod]=g; if(inf.bgt) CTRL_IA.gatBgt.add(m.cod); } else CTRL_IA.espera.add(m.cod);
     }
     if(pend){ const vivo=CTRL_IA.itens[m.cod]; if(!vivo||(vivo.estado==='pronto'&&vivo.runId!==r.id)) CTRL_IA.itens[m.cod]=ctrlIaItemDeRun(r, m); }
   }
@@ -6746,6 +6704,15 @@ function ctrlZeroBtn(n){   // 📦 botão "ocultar estoque 0" da CTRL (CEO 02/12
   if(nn) nn.textContent=(typeof nf!=='undefined'?nf.format(k):k);
   b.title=on?`LIGADO: ${k} produto(s) com estoque 0 estão fora da lista — e fora da inteligência (o botão vermelho não gasta crédito com eles). Clique para mostrar de novo.`
     :`DESLIGADO: ${k} produto(s) desta lista estão com estoque 0. Clique para tirá-los da lista — e da inteligência, que assim não gasta crédito com eles.`;
+}
+function ctrlBgtBtn(n){   // 🔔 botão "mudança BGT" da CTRL (CEO 21/12/26): só quem voltou com 🔔 porque a BGT mudou e ainda não foi reavaliado
+  const b=document.getElementById('sgBgt'); if(!b) return;
+  const on=!!st.sgBgt, k=n||0, nn=document.getElementById('sgBgtN');
+  b.style.borderColor=on?'var(--crit)':''; b.style.boxShadow=on?'inset 0 0 0 1px var(--crit)':'';
+  if(nn) nn.textContent=(typeof nf!=='undefined'?nf.format(k):k);
+  const oque='a BGT mudou depois da última avaliação (≥ 2%, saiu do ar, ficou sem estoque na Bringit, voltou a ter estoque ou apareceu) e ninguém avaliou de novo — fica até confirmar, alterar ou descartar o parecer, dar ✓ ou mandar preço';
+  b.title=on?`LIGADO: na tela só os ${k} produto(s) em que ${oque}. Vale para todas as curvas; grupo, geração, busca e estoque 0 continuam valendo. Clique para voltar à lista normal.`
+    :`${k} produto(s) em que ${oque}. Clique para deixar só eles na tela (todas as curvas).`;
 }
 function ctrlIaN(){
   ctrlTudoBtn();
