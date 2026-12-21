@@ -333,7 +333,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261220-222432';
+const BUILD='20261221-064000';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -590,12 +590,12 @@ $('#semaforo').onclick = async ()=>{
   if(!pop.classList.contains('hide')){ pop.classList.add('hide'); return; }
   const {data:peds}=await sb.from('sync_pedidos').select('*').order('id',{ascending:false}).limit(3);
   const P={pendente:'⏳',executando:'🔄',ok:'🟢',falha:'🔴'};
-  pop.innerHTML = '<h4>Últimas atualizações (ETL 6h)</h4>' + st.etl.map(r=>
+  pop.innerHTML = '<h4>Últimas atualizações (ETL 7h de Brasília)</h4>' + st.etl.map(r=>
     `<div class="run"><span>${r.status==='ok'?'🟢':'🔴'}</span><span>${dtBR(r.executado_em)}</span><span style="color:var(--muted)">${esc(r.detalhes||'')}</span></div>`
   ).join('') + `<div style="border-top:1px solid var(--hair);margin-top:8px;padding-top:8px">
     ${(peds||[]).map(p=>`<div class="run"><span>${P[p.status]||'•'}</span><span>${dtBR(p.pedido_em)}</span><span style="color:var(--muted)">sincronização ${esc(p.status)}${p.autor?' · '+esc(p.autor):''}</span></div>`).join('')}
     <button class="btn" id="btnSync" style="margin-top:6px;width:100%">🔄 Sincronizar agora</button>
-    <div class="gr" style="margin-top:5px">O Mac atende em ~2 min se estiver ligado; a carga completa leva alguns minutos. Se o dia ainda não teve carga ok, ele também tenta sozinho ao ligar (após as 6h).</div></div>`;
+    <div class="gr" style="margin-top:5px">O Mac atende em ~2 min se estiver ligado; a carga completa leva alguns minutos. A carga diária sai às 7h de Brasília; se o Mac estiver dormindo ou sem VPN nessa hora, ela roda assim que ele acordar com a VPN.</div></div>`;
   pop.classList.remove('hide');
   $('#btnSync').onclick=async ()=>{
     const btn=$('#btnSync'); btn.disabled=true; btn.textContent='enviando…';
@@ -1281,7 +1281,7 @@ async function abreMC(cod, m){
     <div class="tscroll"><table style="width:100%">
       <thead><tr><th style="text-align:left">Canal</th><th>MC 365dd</th><th>365/90</th><th>365/60</th><th>365/30</th><th>sem 2</th><th>sem 1</th></tr></thead>
       <tbody>${linha('TOTAL FAMÍLIA — todos os canais',famTot,true)}${ordem.filter(u=>famUn[u]).map(u=>linha(UN[u]||('UN '+u),famUn[u])).join('')}</tbody></table></div>`:''}
-    <p class="gr" style="margin:10px 0 0">Estoque útil ${nf.format(m?._saldo||0)} un · giro ${nf1.format(m?._giro||0)}/mês · <b>cobertura ${cob!=null?nf1.format(cob)+' meses':'—'}</b> · calculado em ${d0?d0.split('-').reverse().join('/'):'—'} (atualiza no ETL das 6h)</p>`;
+    <p class="gr" style="margin:10px 0 0">Estoque útil ${nf.format(m?._saldo||0)} un · giro ${nf1.format(m?._giro||0)}/mês · <b>cobertura ${cob!=null?nf1.format(cob)+' meses':'—'}</b> · calculado em ${d0?d0.split('-').reverse().join('/'):'—'} (atualiza no ETL das 7h)</p>`;
   ov.querySelector('#mcX').onclick=()=>ov.remove();
 }
 async function abrePreco(cod, un, m){
@@ -2663,7 +2663,7 @@ async function renderMidia(){
       </div>
       <div class="banner" style="background:var(--surface2);color:var(--ink2);font-weight:400;display:flex;gap:14px;flex-wrap:wrap;align-items:center">
         <span>📡 Google até <b>${fonteG?.dado_ate||'—'}</b></span><span>🛒 SharpSpring até <b>${ssAte||'—'}</b> <span class="gr">(${fonteS?.detalhes?esc(fonteS.detalhes.split('·')[0]):'—'})</span></span>
-        ${gParcial?'<span style="color:#b45309;font-weight:700">⚠ Google: o último dia do período ainda é parcial (ETL das 6h fecha o dia anterior)</span>':''}
+        ${gParcial?'<span style="color:#b45309;font-weight:700">⚠ Google: o último dia do período ainda é parcial (ETL das 7h fecha o dia anterior)</span>':''}
         ${ssParcial?'<span style="color:#b45309;font-weight:700">⚠ SharpSpring: o último dia do período ainda é parcial (extrato das ~15h)</span>':''}
         <span class="gr" title="dias do período com ao menos 1 compra SharpSpring">SharpSpring cobriu <b style="${ssFraco?'color:var(--crit)':''}">${ssDias}/${diasP}</b> dias${ssFraco?' — <b style="color:var(--crit)">métricas reais não confiáveis neste período</b>':''}</span>
         ${buraco?'<span style="color:var(--crit);font-weight:700">⚠ período cruza janela sem SharpSpring (06–12/08 e 30/09–31/10): CPA/ROAS real subestimados ali</span>':''}
@@ -4771,7 +4771,7 @@ async function abreMCsemanal(cod, m){
         <td>${r.saldo!=null?nf.format(Math.round(r.saldo)):'—'}</td>
         <td>${r.folga!=null?nf1.format(r.folga)+' m':'—'}</td></tr>`).join('')}</tbody>
     </table></div>`:'<p class="gr">Sem MC registrada no site nas últimas 15 semanas.</p>'}
-    <p class="gr" style="margin:10px 0 0">Saldo = estoque útil no fim da semana (snapshots desde 15/07) · Folga = saldo ÷ giro mês atual (${giro?nf1.format(giro)+'/mês':'sem giro'}). Atualiza no ETL das 6h; só semanas fechadas.</p>`;
+    <p class="gr" style="margin:10px 0 0">Saldo = estoque útil no fim da semana (snapshots desde 15/07) · Folga = saldo ÷ giro mês atual (${giro?nf1.format(giro)+'/mês':'sem giro'}). Atualiza no ETL das 7h; só semanas fechadas.</p>`;
   ov.querySelector('#mwX').onclick=()=>ov.remove();
 }
 async function renderSugestoes(){
@@ -4848,7 +4848,7 @@ async function renderSugestoes(){
         ${st.admin?`<button data-retenta="${a.id}" style="margin-left:auto;font-weight:600;border:1px solid var(--hair);border-radius:6px;padding:2px 10px">tentar de novo</button>`:''}
         <button data-cancela="${a.id}" style="${st.admin?'':'margin-left:auto;'}color:var(--crit);font-weight:600;border:1px solid var(--hair);border-radius:6px;padding:2px 10px">cancelar</button>
       </div>`).join('')}
-      ${(feitas||[]).length?`<div style="font-weight:400">✅ aplicadas nas últimas 24h: ${feitas.map(a=>`<b>${esc(a.cod)}</b>`).join(', ')} <span style="color:var(--muted)">(os preços "hoje" desta tela atualizam no ETL das 6h)</span></div>`:''}
+      ${(feitas||[]).length?`<div style="font-weight:400">✅ aplicadas nas últimas 24h: ${feitas.map(a=>`<b>${esc(a.cod)}</b>`).join(', ')} <span style="color:var(--muted)">(os preços "hoje" desta tela atualizam no ETL das 7h)</span></div>`:''}
     </div>`:''}
     <div class="toolbar">
       <input type="search" id="sgQ" placeholder="Buscar ref ou descrição…" value="${esc(st.sgQ||'')}">
@@ -5460,7 +5460,7 @@ async function renderPainel(){
       <div style="grid-column:1/-1"><div class="eyebrow" style="display:flex;align-items:center;gap:8px">Conversão × preço praticado — sobreposição${semanal?`<span style="margin-left:auto;font-size:10px;color:var(--muted)">agregação ${agreg==='mes'?'mensal':'semanal'}</span>`:''}</div>${svgDuplo(sConv,sPreco,{ref:med,id:'duplo'})}<p class="gr" style="margin:6px 0 0"><span style="color:var(--ch2)">━</span> conversão (venda 002 ÷ acessos, eixo esq.) · <span style="color:var(--ch3)">━</span> preço médio praticado (R$/un, eixo dir.) · eixos independentes: cada linha usa a amplitude toda (compare o TIMING dos movimentos, não o tamanho)</p></div>
       <div>${cab('Lucro bruto — R$'+unid+' (002)','lucro')}${svgSerie(sLucro,{tipo:'area',cor:'var(--ch4)',fmt:v=>rf.format(v),id:'lucro'})}<p class="gr" style="margin:6px 0 0">Campo "Lucro Bruto" da BASE BBDI 2020 (receita − impostos − CMV), unidade 002.</p></div>
       <div><div class="eyebrow" style="display:flex;align-items:center;gap:8px">Lucro bruto × acessos${semanal?`<span style="margin-left:auto;font-size:10px;color:var(--muted)">agregação ${agreg==='mes'?'mensal':'semanal'}</span>`:''}</div>${svgDuplo(sLucro,sViews,{W:640,h:210,corA:'var(--ch4)',corB:'var(--ch1)',fmtA:v=>rf.format(v),fmtB:v=>nf.format(Math.round(v)),id:'lucroviews'})}<p class="gr" style="margin:6px 0 0"><span style="color:var(--ch4)">━</span> lucro bruto (R$${unid}, esq.) · <span style="color:var(--ch1)">━</span> acessos (views${unid}, dir.) · eixos independentes</p></div>
-      <p class="gr" style="margin:0">Fontes: GA4 (Brasil) + BASE BBDI 2020, diárias, atualizadas às 6h${reconc}.</p>
+      <p class="gr" style="margin:0">Fontes: GA4 (Brasil) + BASE BBDI 2020, diárias, atualizadas às 7h${reconc}.</p>
     </div>
     ${ehGrupo?'':'<div class="tablecard" id="pnSimCard" style="padding:14px 18px;margin-top:14px"></div>'}
     ${leitura}`;
