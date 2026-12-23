@@ -334,7 +334,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261223-080156';
+const BUILD='20261223-092840';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -4976,8 +4976,9 @@ async function renderSugestoes(){
   const revMap={}; (revs||[]).forEach(r=>{ if(!revMap[r.cod]) revMap[r.cod]=r; });
   // regra de reavaliação (CEO 04/12/26: "pode retirar o E 7 dias"): produto mexido/revisado volta
   // quando acumular +200 views desde a movimentação — qualquer categoria, sem espera mínima de dias
-  const revp=await tudo('revisao_pendente',{select:'cod,mov_em,views_desde',eq:[]});
-  const ocultosMov={}; (revp||[]).forEach(r=>{ if((+r.views_desde||0)<200) ocultosMov[r.cod]=r; });
+  // 📶 (CEO 23/12/26) as 200 views são da FAMÍLIA: views_familia = as do produto + as dos filhos desde a avaliação dele (ctrlIaViews)
+  const revp=await tudo('revisao_pendente',{select:'cod,mov_em,views_desde,views_familia',eq:[]});
+  const ocultosMov={}; (revp||[]).forEach(r=>{ if(ctrlIaViews(r)<200) ocultosMov[r.cod]=r; });
   const execs=await tudo('acoes_preco',{select:'cod,preco_atual,preco_sugerido,atac_atual,atac_sugerido,ml_atual,ml_sugerido,executado_em,aprovado_por,justificativa',eq:[],mod:q=>q.eq('status','executado').gte('executado_em',new Date(Date.now()-30*86400e3).toISOString()).order('executado_em',{ascending:false})});
   const execMap={}; (execs||[]).forEach(r=>{ if(!execMap[r.cod]) execMap[r.cod]=r; });
   const aprA=(pend||[]).filter(a=>a.status==='aprovado'||a.status==='triagem'), emExec=(pend||[]).filter(a=>a.status==='executar'), comErro=(pend||[]).filter(a=>a.status==='erro');
@@ -5008,7 +5009,7 @@ async function renderSugestoes(){
   const lista=baseDe(VER, st.sgAB);
   st.sgSel=st.sgSel||new Set();
   $('#conteudo').innerHTML=`
-    <p style="margin:0 0 12px;color:var(--muted);font-size:12.5px">Canal: <b>site (002)</b>. Como funciona o preço no site: o produto é publicado com um preço <b>DE</b> (riscado, de vitrine) e um <b>POR</b>; quem paga no PIX leva <b>−5%</b> sobre o POR — então o que ele paga de verdade é POR×0,95. <b>Aqui você trabalha sempre com o preço final à vista</b> (o que o cliente paga); eu calculo sozinho o POR a publicar (arredondado para terminar em ,90). Markup ML é sobre o líquido (−16% comissão, −R$20 frete). <b>A edição de preço acontece no extrato 📊 do produto</b> — os campos lá vêm sempre preenchidos com o preço ATUAL de cada canal (sem sugestão automática); o que você alterar e salvar entra na fila. <b>O DE é sempre manual</b> (eu não recalculo DE). Alvos = mediana do markup por canal (UN) × grupo × geração — referência informativa; grupo com menos de 8 produtos não forma mediana e a linha aparece com alvo <b>—</b> (a referência é o seu julgamento) · "converte bem" = taxa ≥ ${nf1.format(medConv)}%. <b>Todos os produtos com regra aplicável estão listados</b> — a decisão é do analista. Curvas <b>A/B/C/D</b> = participação na venda de 12 meses dentro do grupo; <b>E</b> = sem venda nos últimos 12 meses. Clique nos títulos das colunas para ordenar (2º clique inverte). Clique no <b>código do produto</b> para o raio-X de MC: lucro bruto 365dd e o ritmo 90/60/30 dias e semanas, por canal — é ele que diz se o preço atual está entregando. Aprovar <b>não altera preço</b> — só entra na fila de execução. <b>👨‍👦 Pai/filho:</b> produto com variação (ex.: BB11-DE080 → DE080-H, a versão de 9 células vendida DENTRO da mesma página) aparece com o filho <b style="color:var(--lar)">↳ grudado e indentado</b> logo abaixo do pai, sempre — mesmo que um filtro escondesse o filho. O investimento de Ads concentra no pai (~80%; o Google escolhe qual variação servir), então o <b>ROAS MC vale na linha do pai</b>: lá MC 002 e Ads já somam a família inteira (👨‍👦); a linha do filho aponta "→ pai". Views e compras continuam individuais de cada um (a atribuição por SKU está correta — conferida 05/11/26). O <b>📊 de um produto de família abre o pai e os filhos na mesma janela</b>, um embaixo do outro: o que mudar no pai os filhos acompanham no mesmo %, até você digitar na caixa do filho; no fim, um salvar só para a família. <b>Fato novo num filho</b> (🔔 na linha dele — a BGT dele mudou, por exemplo) traz o pai e os irmãos de volta para a lista, mesmo antes das +200 views; o ✓ do pai confere a família inteira.</p>
+    <p style="margin:0 0 12px;color:var(--muted);font-size:12.5px">Canal: <b>site (002)</b>. Como funciona o preço no site: o produto é publicado com um preço <b>DE</b> (riscado, de vitrine) e um <b>POR</b>; quem paga no PIX leva <b>−5%</b> sobre o POR — então o que ele paga de verdade é POR×0,95. <b>Aqui você trabalha sempre com o preço final à vista</b> (o que o cliente paga); eu calculo sozinho o POR a publicar (arredondado para terminar em ,90). Markup ML é sobre o líquido (−16% comissão, −R$20 frete). <b>A edição de preço acontece no extrato 📊 do produto</b> — os campos lá vêm sempre preenchidos com o preço ATUAL de cada canal (sem sugestão automática); o que você alterar e salvar entra na fila. <b>O DE é sempre manual</b> (eu não recalculo DE). Alvos = mediana do markup por canal (UN) × grupo × geração — referência informativa; grupo com menos de 8 produtos não forma mediana e a linha aparece com alvo <b>—</b> (a referência é o seu julgamento) · "converte bem" = taxa ≥ ${nf1.format(medConv)}%. <b>Todos os produtos com regra aplicável estão listados</b> — a decisão é do analista. Curvas <b>A/B/C/D</b> = participação na venda de 12 meses dentro do grupo; <b>E</b> = sem venda nos últimos 12 meses. Clique nos títulos das colunas para ordenar (2º clique inverte). Clique no <b>código do produto</b> para o raio-X de MC: lucro bruto 365dd e o ritmo 90/60/30 dias e semanas, por canal — é ele que diz se o preço atual está entregando. Aprovar <b>não altera preço</b> — só entra na fila de execução. <b>👨‍👦 Pai/filho:</b> produto com variação (ex.: BB11-DE080 → DE080-H, a versão de 9 células vendida DENTRO da mesma página) aparece com o filho <b style="color:var(--lar)">↳ grudado e indentado</b> logo abaixo do pai, sempre — mesmo que um filtro escondesse o filho. O investimento de Ads concentra no pai (~80%; o Google escolhe qual variação servir), então o <b>ROAS MC vale na linha do pai</b>: lá MC 002 e Ads já somam a família inteira (👨‍👦); a linha do filho aponta "→ pai". Views e compras continuam individuais de cada um (a atribuição por SKU está correta — conferida 05/11/26). O <b>📊 de um produto de família abre o pai e os filhos na mesma janela</b>, um embaixo do outro: o que mudar no pai os filhos acompanham no mesmo %, até você digitar na caixa do filho; no fim, um salvar só para a família. <b>Fato novo num filho</b> (🔔 na linha dele — a BGT dele mudou, por exemplo) traz o pai e os irmãos de volta para a lista, mesmo antes das +200 views; o ✓ do pai confere a família inteira. As <b>+200 views contam a família junta</b> (as do pai e as dos filhos desde a avaliação); quem volta por elas ganha a marca <b>📶 +200 views</b> na linha, e o botão 📶 deixa só eles na tela.</p>
     ${(()=>{
       const anal=c=>{const t=out.filter(m=>m._classe===c);return {tot:t.length, falt:t.filter(m=>!pendSet.has(m.cod)&&!ocultosMov[m.cod]).length};};
       const dia=new Date().getDay();
@@ -5048,6 +5049,7 @@ async function renderSugestoes(){
       <button class="kpi" id="sgAB" title="produtos com rotação semanal de preço ativa — preço bloqueado para edição manual" style="padding:7px 14px;${st.sgAB?'border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)':''}"><span style="color:var(--accent)">●</span> 🔁 Em teste A/B (<span id="sgABn">…</span>)</button>
       <button class="kpi" id="sgZero" style="padding:7px 14px">📦 <span id="sgZeroLb">ocultar estoque 0</span> (<span id="sgZeroN">…</span>)</button>
       <button class="kpi" id="sgBgt" style="padding:7px 14px">🔔 mudança BGT (<span id="sgBgtN">…</span>)</button>
+      <button class="kpi" id="sgV200" style="padding:7px 14px">📶 +200 views (<span id="sgV200N">…</span>)</button>
       <span style="display:inline-flex;border:1px solid var(--hair);border-radius:10px;overflow:hidden;flex:none">${[
         ['avaliar','🎯 Para avaliar',null,'a fila de trabalho: sem pendência e com evidência suficiente — ordenada por giro/mês'],
         ['aguardando','⏳ Aguardando',true,'mexidos/revisados juntando amostra: voltam à fila ao acumular +200 views desde a movimentação (qualquer categoria, sem espera de dias) — cada linha mostra o progresso, o que foi feito e o ↩ pra desfazer revisão'],
@@ -5066,16 +5068,23 @@ async function renderSugestoes(){
   // "filtrar X" da faixa do dia: o onclick inline não enxergava renderSugestoes (escopo do módulo) — marcava a curva e não redesenhava (achado 09/12/26)
   document.querySelectorAll('#conteudo [data-filtra]').forEach(s=>s.onclick=()=>{st.sgClasse=s.dataset.filtra;renderSugestoes();});
   $('#sgAB').onclick=()=>{st.sgAB=!st.sgAB;renderSugestoes();};
-  // 🔔 mudança BGT (CEO 21/12/26): desligar devolve a curva que estava marcada antes de ligar (se ninguém escolheu outra no meio)
-  const bgtDesliga=()=>{ if(st.sgBgt&&st.sgClasse==null&&st.sgBgtCl) st.sgClasse=st.sgBgtCl; st.sgBgt=false; st.sgBgtCl=null; };
-  document.querySelectorAll('button[data-ver]').forEach(b=>b.onclick=()=>{ if(b.dataset.ver==='aguardando') bgtDesliga();   // ⏳ não tem 🔔 (o 🔔 tira o produto do ⏳)
+  // Filtros de "quem voltou": 🔔 mudança BGT (CEO 21/12/26) e 📶 +200 views (CEO 23/12/26) — um de cada vez. Ligar = todas as curvas
+  // e sai do ⏳; desligar devolve a curva que estava marcada antes de ligar (se ninguém escolheu outra no meio).
+  const voltaOn=()=>st.sgBgt?'bgt':st.sgV200?'v200':null;
+  const voltaDesliga=()=>{ if(voltaOn()&&st.sgClasse==null&&st.sgBgtCl) st.sgClasse=st.sgBgtCl; st.sgBgt=false; st.sgV200=false; st.sgBgtCl=null; };
+  const voltaClick=qual=>{ st.sgShown=150; let refaz=false; const era=voltaOn();
+    if(era===qual){ refaz=!!(st.sgClasse==null&&st.sgBgtCl); voltaDesliga(); }
+    else { const cl=(era&&st.sgBgtCl)?st.sgBgtCl:(st.sgClasse||null); st.sgBgt=qual==='bgt'; st.sgV200=qual==='v200'; st.sgBgtCl=cl;
+      if(st.sgClasse){ st.sgClasse=null; refaz=true; } if(VER==='aguardando'){ st.sgVer='avaliar'; refaz=true; } }
+    refaz?renderSugestoes():desenha(); };
+  document.querySelectorAll('button[data-ver]').forEach(b=>b.onclick=()=>{ if(b.dataset.ver==='aguardando') voltaDesliga();   // ⏳ não tem 🔔 nem 📶 (os dois tiram o produto do ⏳)
     st.sgVer=b.dataset.ver;st.sgShown=150;renderSugestoes();});
   // 🔎 UM filtro só para a tabela e para TODOS os números da barra (CEO 09/12/26: "marcações fantasmas" — a caixinha marcava 1 e a
   // lista vinha vazia: os contadores ignoravam grupo, geração, busca e estoque 0). Cada número = o que a lista mostra se clicar ali.
-  const filtro=(o={})=>{ const F={ab:st.sgAB, ver:VER, classe:st.sgClasse, zero:st.sgSemZero, bgt:!!st.sgBgt, ...o};
+  const filtro=(o={})=>{ const F={ab:st.sgAB, ver:VER, classe:st.sgClasse, zero:st.sgSemZero, bgt:!!st.sgBgt, v200:!!st.sgV200, ...o};
     const nq=(st.sgQ||'').replace(/[^A-Z0-9]/g,'');
     // 👨‍👦🔔 (CEO 23/12/26) família que o fato novo de um filho trouxe para 🎯 sai do ⏳: com os filtros de agora ela está lá — num lugar só
-    const fAv=(F.ver==='aguardando'&&!F.ab)?filtro({...o, ab:false, ver:'avaliar', bgt:false, zero:st.sgSemZero}):null;
+    const fAv=(F.ver==='aguardando'&&!F.ab)?filtro({...o, ab:false, ver:'avaliar', bgt:false, v200:false, zero:st.sgSemZero}):null;
     return m=>{
       if(fAv&&ctrlIaFamVoltou(m.cod, fAv)) return false;
       if(F.ab&&!st.abCods.has(m.cod)) return false;
@@ -5086,6 +5095,7 @@ async function renderSugestoes(){
       if(nq&&!(m.cod+' '+(m.descricao||'')).toUpperCase().replace(/[^A-Z0-9]/g,'').includes(nq)) return false;
       if(F.zero&&!((m._saldo||0)>0)) return false;   // 📦 estoque 0 sai da lista quando o filtro está ligado
       if(F.bgt&&!CTRL_IA.gatBgt.has(m.cod)) return false;   // 🔔 mudança BGT: só quem voltou com 🔔 pela BGT e ainda não foi reavaliado (CEO 21/12/26)
+      if(F.v200&&!CTRL_IA.v200.has(m.cod)) return false;    // 📶 +200 views: só quem voltou porque a família juntou 200 views desde a última avaliação (CEO 23/12/26)
       return true; }; };
   // 👨‍👦 filho gruda indentado logo abaixo do pai sempre que o pai está na tela (CEO 05/11/26):
   // o filho sai do lugar próprio e entra colado — mesmo que o funil/filtro o escondesse —
@@ -5102,10 +5112,12 @@ async function renderSugestoes(){
     const semCl=filtro({classe:null});
     document.querySelectorAll('#conteudo [data-abcn]').forEach(el=>{ const c=el.dataset.abcn; el.textContent=nf.format(conta(lista, m=>(m._classe||'E')===c&&semCl(m))); });
     const ab=document.getElementById('sgABn'); if(ab) ab.textContent=nf.format(conta(baseDe(VER,true), filtro({ab:true})));
-    // ⏳: clicar desliga o 🔔 mudança BGT e devolve a curva de antes — o número já conta assim
-    const ag=document.querySelector('#conteudo [data-vern="aguardando"]'); if(ag) ag.textContent=nf.format(conta(baseDe('aguardando',false), filtro({ab:false, ver:'aguardando', bgt:false, classe:(st.sgBgt&&st.sgClasse==null&&st.sgBgtCl)?st.sgBgtCl:st.sgClasse})));
-    // 🔔 mudança BGT = o que a lista mostra ao ligar: todas as curvas; no ⏳ a tela vai para 🎯 Para avaliar
-    { const v2=VER==='aguardando'?'avaliar':VER; ctrlBgtBtn(conta(baseDe(v2, st.sgAB), filtro({classe:null, bgt:true, ver:v2}))); }
+    // ⏳: clicar desliga o 🔔 mudança BGT / 📶 +200 views e devolve a curva de antes — o número já conta assim
+    const ag=document.querySelector('#conteudo [data-vern="aguardando"]'); if(ag) ag.textContent=nf.format(conta(baseDe('aguardando',false), filtro({ab:false, ver:'aguardando', bgt:false, v200:false, classe:(voltaOn()&&st.sgClasse==null&&st.sgBgtCl)?st.sgBgtCl:st.sgClasse})));
+    // 🔔 mudança BGT e 📶 +200 views = o que a lista mostra ao ligar cada um: todas as curvas; no ⏳ a tela vai para 🎯 Para avaliar
+    { const v2=VER==='aguardando'?'avaliar':VER;
+      ctrlBgtBtn(conta(baseDe(v2, st.sgAB), filtro({classe:null, bgt:true, v200:false, ver:v2})));
+      ctrlV200Btn(conta(baseDe(v2, st.sgAB), filtro({classe:null, bgt:false, v200:true, ver:v2}))); }
   };
   const desenha=()=>{
     const rows0=lista.filter(filtro({zero:false}));
@@ -5169,7 +5181,7 @@ async function renderSugestoes(){
       tr.innerHTML=`<td style="text-align:center"><input type="checkbox" data-cod="${esc(m.cod)}" ${st.sgSel.has(m.cod)?'checked':''} style="width:16px;height:16px"></td>
         <td style="text-align:left;white-space:nowrap${m._nivel>0?';padding-left:'+(10+m._nivel*20)+'px':''}">${m._nivel>0?`<span style="color:var(--lar);font-weight:800" title="variação (filho) de ${esc((st.famFilho[m.cod]||[])[0]||'')} — vendida DENTRO da página do pai, logo acima">↳</span> `:''}<span class="cod" data-mc="${esc(m.cod)}" style="cursor:pointer;border-bottom:1px dotted var(--muted)" title="${esc(m.descricao||'')} — clique: raio-X de MC por canal">${esc(m.cod)}</span><span class="abcchip abc-${m._classe||'E'}" title="${m._classe?`curva ${m._classe} da venda 12m`:'E — sem venda nos últimos 12 meses'}">${m._classe||'E'}</span> <span data-ext="${esc(m.cod)}" title="${(m._nivel>0||filhosTela(m.cod).length)?'👨‍👦 abre a FAMÍLIA: o pai e os filhos na mesma janela, um embaixo do outro, cada um com o extrato e as caixas de preço dele — e um salvar só para todos':'extrato semanal completo — 26 semanas (saldo, folga, preços, BGT, vendas, conversão, ads, lucro) + preço novo'}" style="cursor:pointer;opacity:.7">📊</span> ${VER==='aguardando'
           ?(revMap[m.cod]?`<span data-undorev="${revMap[m.cod].id}" title="revisado por ${esc(revMap[m.cod].aprovado_por||'')} em ${new Date(revMap[m.cod].criado_em).toLocaleDateString('pt-BR')} — clique para DESFAZER (volta pra fila)" style="cursor:pointer;color:var(--warn);font-weight:700">↩</span>`:'')
-          :`<span data-rev="${esc(m.cod)}" title="${(k=>k?`conferi a FAMÍLIA e está OK — o pai e ${k} filho(s) da tela saem juntos`:'conferi e está OK')(filhosTela(m.cod).length)} — volta à fila ao juntar +200 views" style="cursor:pointer;color:var(--good);font-weight:700;opacity:.75">✓</span>`}<br><span class="gr">${esc(m.grupo||'')}</span>${ctrlIaBadge(m.cod)}${(VER==='aguardando'&&execMap[m.cod])?(e=>`<br><span class="gr" style="color:var(--accent)"${e.justificativa?` title="${esc(e.justificativa)} — ${esc(e.aprovado_por||'')}"`:''}>⚡ ${e.preco_sugerido!=null?rf2.format(e.preco_atual)+'→'+rf2.format(e.preco_sugerido):''}${e.atac_sugerido!=null?' · atac→'+rf2.format(e.atac_sugerido):''}${e.ml_sugerido!=null?' · ml→'+rf2.format(e.ml_sugerido):''} · ${new Date(e.executado_em).toLocaleDateString('pt-BR').slice(0,5)}</span>${e.justificativa?`<br><span class="gr cel-quebra" style="font-style:italic">“${esc(e.justificativa.slice(0,70))}${e.justificativa.length>70?'…':''}”</span>`:''}`)(execMap[m.cod]):''}${(VER==='aguardando'&&ocultosMov[m.cod])?(r=>{const dias=Math.floor((Date.now()-new Date(r.mov_em).getTime())/864e5);return `<br><span class="gr" style="color:var(--warn)" title="volta à fila quando completar 200 views desde a movimentação (sem espera mínima de dias — CEO 04/12/26)">⏳ ${nf.format(r.views_desde)}/200 views · há ${nf.format(dias)} dia(s)</span>`;})(ocultosMov[m.cod]):''}</td>
+          :`<span data-rev="${esc(m.cod)}" title="${(k=>k?`conferi a FAMÍLIA e está OK — o pai e ${k} filho(s) da tela saem juntos`:'conferi e está OK')(filhosTela(m.cod).length)} — volta à fila ao juntar +200 views" style="cursor:pointer;color:var(--good);font-weight:700;opacity:.75">✓</span>`}<br><span class="gr">${esc(m.grupo||'')}</span>${ctrlIaBadge(m.cod)}${(VER==='aguardando'&&execMap[m.cod])?(e=>`<br><span class="gr" style="color:var(--accent)"${e.justificativa?` title="${esc(e.justificativa)} — ${esc(e.aprovado_por||'')}"`:''}>⚡ ${e.preco_sugerido!=null?rf2.format(e.preco_atual)+'→'+rf2.format(e.preco_sugerido):''}${e.atac_sugerido!=null?' · atac→'+rf2.format(e.atac_sugerido):''}${e.ml_sugerido!=null?' · ml→'+rf2.format(e.ml_sugerido):''} · ${new Date(e.executado_em).toLocaleDateString('pt-BR').slice(0,5)}</span>${e.justificativa?`<br><span class="gr cel-quebra" style="font-style:italic">“${esc(e.justificativa.slice(0,70))}${e.justificativa.length>70?'…':''}”</span>`:''}`)(execMap[m.cod]):''}${(VER==='aguardando'&&ocultosMov[m.cod])?(r=>{const dias=Math.floor((Date.now()-new Date(r.mov_em).getTime())/864e5);return `<br><span class="gr" style="color:var(--warn)" title="${m._nivel>0?'as views deste filho somam com as do pai: a família volta à fila quando pai + filhos completarem 200 views desde a avaliação do pai (CEO 23/12/26)':'volta à fila quando completar 200 views desde a movimentação (sem espera mínima de dias — CEO 04/12/26)'+((+r.views_familia||0)>(+r.views_desde||0)?` · família junta (CEO 23/12/26): ${nf.format(r.views_desde)} do pai + ${nf.format(r.views_familia-r.views_desde)} dos filhos`:'')}">⏳ ${m._nivel>0?nf.format(r.views_desde)+' views · somam com as do pai':nf.format(ctrlIaViews(r))+'/200 views'} · há ${nf.format(dias)} dia(s)</span>`;})(ocultosMov[m.cod]):''}</td>
         ${st.sgAB?(t=>t?`<td style="white-space:nowrap"><span style="background:var(--accent-soft);color:var(--accent);padding:1px 8px;border-radius:9px;font-size:11px;font-weight:700">${t.modo==='diario'?'🌗 diário':'🔁 semanal'}</span></td><td style="white-space:nowrap;font-size:12px">${new Date(t.criado_em).toLocaleDateString('pt-BR')}<br><span class="gr" style="font-size:10.5px">${Math.max(1,Math.round((Date.now()-new Date(t.criado_em))/864e5))}d</span></td>`:'<td>—</td><td>—</td>')(st.abInfo?.[m.cod]):''}
         <td><span class="gr">${GERLB[m.geracao]||m.geracao}</span></td>
         <td>${nf.format(m._saldo||0)}${m._transito?`<br><span class="gr" title="encomendado em importação (POs abertos, qtd pendente)">(+${nf.format(m._transito)})</span>`:''}</td>
@@ -5255,11 +5267,8 @@ async function renderSugestoes(){
   $('#sgG').onchange=e=>{st.sgG=e.target.value;st.sgShown=150;desenha();ctrlIaRegras();ctrlIaFilaAtualiza(out);};
   $('#sgGer').onchange=e=>{st.sgGer=e.target.value;st.sgShown=150;desenha();};
   { const bz=$('#sgZero'); if(bz) bz.onclick=()=>{ st.sgSemZero=!st.sgSemZero; try{ localStorage.setItem('ctrlSemZero', st.sgSemZero?'1':'0'); }catch(e){} st.sgShown=150; desenha(); }; }   // 📦 liga/desliga o filtro de estoque 0
-  { const bb=$('#sgBgt'); if(bb) bb.onclick=()=>{   // 🔔 mudança BGT (CEO 21/12/26): ligar = todas as curvas e sai do ⏳; desligar = volta a curva de antes
-      st.sgShown=150; let refaz=false;
-      if(!st.sgBgt){ st.sgBgt=true; st.sgBgtCl=st.sgClasse||null; if(st.sgClasse){ st.sgClasse=null; refaz=true; } if(VER==='aguardando'){ st.sgVer='avaliar'; refaz=true; } }
-      else { refaz=!!(st.sgClasse==null&&st.sgBgtCl); bgtDesliga(); }
-      refaz?renderSugestoes():desenha(); }; }
+  { const bb=$('#sgBgt'); if(bb) bb.onclick=()=>voltaClick('bgt'); }      // 🔔 mudança BGT (CEO 21/12/26): ligar = todas as curvas e sai do ⏳; desligar = volta a curva de antes
+  { const bv=$('#sgV200'); if(bv) bv.onclick=()=>voltaClick('v200'); }   // 📶 +200 views (CEO 23/12/26): o mesmo comportamento; ligar um desliga o outro
   document.querySelectorAll('#conteudo th.ord').forEach(th=>th.onclick=()=>{
     const c=th.dataset.c;
     if(st.sgCol===c) st.sgDir=-st.sgDir;               // 2º clique inverte
@@ -6650,6 +6659,10 @@ clique: abrir na CTRL (extrato semanal)</title></circle>`; }
 const CTRL_IA = {regras:{}, teste:{}, runs:{}, bgt30:{}, bgt30data:null, bgtRef:{}, ult:{}, gatilho:{}, gatBgt:new Set(), itens:{}, hist:{}, visto:{}, mov:{}, espera:new Set(), ok:false, painel:[], rodando:false};
 // dia útil anterior: volta 1 dia e pula sábado/domingo (segunda → sexta) — régua do gatilho 🔔 (CEO 03/12/26)
 const prevBizDay=s=>{ const d=new Date(s+'T12:00:00'); do{ d.setDate(d.getDate()-1); }while(d.getDay()===0||d.getDay()===6); return d.toISOString().slice(0,10); };
+// 📶 as views que contam para as +200 (CEO 23/12/26: "contar a família junta"): as da FAMÍLIA — o produto + os filhos desde a
+// avaliação dele (coluna views_familia da visão revisao_pendente). A página do site é uma só (o filho é variação vendida dentro
+// da página do pai); antes contava só a view do pai, e família com filho muito visitado não voltava (15 famílias em 23/12).
+const ctrlIaViews=r=>Math.max(+r?.views_familia||0, +r?.views_desde||0);
 async function ctrlIaCarrega(){
   if(st.sgSemZero===undefined){ try{ st.sgSemZero=localStorage.getItem('ctrlSemZero')==='1'; }catch(e){ st.sgSemZero=false; } }   // 📦 lembra a escolha do filtro de estoque 0
   try{
@@ -6691,6 +6704,9 @@ function ctrlIaBadge(cod){
     // linha própria e largura limitada (CEO 20/12/26): o motivo longo esticava a coluna fixa do Produto e empurrava a grade
     h+=`<br><span class="chip cel-quebra" style="padding:2px 6px;margin-top:3px;color:var(--crit);border-color:var(--crit)" title="voltou antes das +200 views por um FATO NOVO — mudou depois do que estava na tela ${ref}; o mesmo motivo não traz de volta (CEO 09/12/26). BGT: a de hoje está ≥ 2% diferente da que estava na tela na avaliação, ou saiu do ar / apareceu, ou a Bringit zerou / voltou a ter estoque — fica até alguém avaliar (CEO 15/12/26) · folga: cruzou 1 mês · MC s1/30d: caiu abaixo de 100% e estava acima quando foi visto">🔔 <b>rever:</b> ${esc(CTRL_IA.gatilho[cod])}</span>`; }
   // 👨‍👦🔔 pai no ⏳ com fato novo num FILHO (CEO 23/12/26): a família volta junta — o motivo está no 🔔 da linha do filho, logo abaixo
+  // 📶 voltou porque a página juntou 200 views desde a última avaliação (CEO 23/12/26: antes voltava sem marca nenhuma)
+  else if(CTRL_IA.v200info?.[cod]){ const x=CTRL_IA.v200info[cod], fil=x.views-x.proprias, dq=new Date(x.desde).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'});
+    h+=`<br><span class="chip cel-quebra" style="padding:2px 6px;margin-top:3px;color:var(--accent);border-color:var(--accent)" title="já foi avaliado em ${dq} e, desde então, a página juntou ${nf.format(x.views)} views${fil>0?` (${nf.format(x.proprias)} do pai + ${nf.format(fil)} dos filhos — a família conta junta, CEO 23/12/26)`:''}: a amostra para medir o efeito da última avaliação está pronta. Fica até alguém avaliar de novo (✓, parecer decidido ou preço enviado).">📶 <b>+200 views:</b> ${nf.format(x.views)} desde ${dq}${fil>0?` (pai ${nf.format(x.proprias)} + filhos ${nf.format(fil)})`:''}</span>`; }
   else if(CTRL_IA.famGat?.[cod]?.length) h+=`<br><span class="chip cel-quebra" style="padding:2px 6px;margin-top:3px;color:var(--crit);border-color:var(--crit)" title="este produto já foi avaliado e está juntando as +200 views, mas um FILHO teve um fato novo (o 🔔 está na linha do filho, logo abaixo). A família volta junta para a avaliação (CEO 23/12/26): abra o 📊 para ver e ajustar pai e filhos na mesma janela; o ✓ do pai confere a família inteira.">👨‍👦🔔 <b>filho com fato novo:</b> ${esc(CTRL_IA.famGat[cod].join(', '))}</span>`;
   return `<span data-iab="${esc(cod)}">${h}</span>`;
 }
@@ -6747,7 +6763,6 @@ function ctrlIaFunil(ocultosMov, out, revp, pendSet){
   CTRL_IA.out=out; CTRL_IA.mapa={}; out.forEach(m=>CTRL_IA.mapa[m.cod]=m);   // 👨‍👦 linhas da CTRL por código (o parecer do pai deriva os filhos)
   CTRL_IA.gatilho={}; CTRL_IA.gatBgt=new Set(); CTRL_IA.espera=new Set(); CTRL_IA.mov={}; (revp||[]).forEach(x=>CTRL_IA.mov[x.cod]=x);
   CTRL_IA.famGat={}; CTRL_IA.pend=pendSet||new Set();   // 👨‍👦🔔 pai → filhos com fato novo · produtos com ação na fila de revisão/execução
-  const espera0=new Set(Object.keys(ocultosMov));       // quem estava no ⏳ antes dos gatilhos (para achar o filho de pai que espera)
   for(const k of Object.keys(CTRL_IA.itens)){ if(CTRL_IA.itens[k].decisao) delete CTRL_IA.itens[k]; }   // decididos saem no recarregar (o chip 🧠 fica na linha)
   const velhas=[];
   for(const m of out){ const r=CTRL_IA.runs[m.cod], esp=ocultosMov[m.cod], mv=CTRL_IA.mov[m.cod];
@@ -6757,8 +6772,9 @@ function ctrlIaFunil(ocultosMov, out, revp, pendSet){
       if(Math.abs((+m.p_site||0)-(+r.proposta.fatos.p_site||0))>0.005){ velhas.push(r); r.decisao='alterado'; }   // preço mudou depois da rodada: superada
       else pend=!mv||new Date(r.criado_em)>new Date(mv.mov_em);
     }
-    // 👨‍👦 filho que não está no ⏳, mas o pai está (a família espera junto, fora da tela): o fato novo nele também conta (CEO 23/12/26)
-    const paiEsp=!esp&&(p=>!!p&&espera0.has(p))(ctrlIaPaiDe(m.cod, m.grupo));
+    // 👨‍👦 filho que não está no ⏳, mas o pai ainda não juntou 200 views DELE: o fato novo no filho também conta (CEO 23/12/26).
+    // Vale mesmo quando a família já voltou pelas 📶 +200 views somadas — senão o 🔔 do filho sumiria da linha e do botão 🔔 BGT.
+    const paiEsp=!esp&&(x=>!!x&&(+x.views_desde||0)<200)(CTRL_IA.mov[ctrlIaPaiDe(m.cod, m.grupo)]);
     if(esp||paiEsp){
       // ✓ de HOJE cala o gatilho (CEO 03/12/26); com o visto gravado, o mesmo motivo também não volta amanhã (CEO 09/12/26)
       const ref=esp||mv, inf={}, g=ref&&new Date(ref.mov_em).toDateString()===new Date().toDateString()?null:ctrlIaGatilho(m, r, CTRL_IA.visto[m.cod], inf);
@@ -6769,6 +6785,12 @@ function ctrlIaFunil(ocultosMov, out, revp, pendSet){
   }
   // 👨‍👦🔔 (CEO 23/12/26) fato novo num filho com o pai ainda no ⏳ (sem fato novo nele): anota quem traz a família de volta
   for(const c of Object.keys(CTRL_IA.gatilho)){ const p=ctrlIaPaiDe(c); if(p&&ocultosMov[p]) (CTRL_IA.famGat[p]=CTRL_IA.famGat[p]||[]).push(c); }
+  // 📶 voltou pelas +200 views (CEO 23/12/26): avaliado nos últimos 180 dias e a FAMÍLIA já somou 200 views desde então. A marca
+  // vai na linha do pai (ou do produto sem família); os filhos entram no filtro junto, para a família aparecer inteira.
+  CTRL_IA.v200=new Set(); CTRL_IA.v200info={};
+  for(const m of out){ const mv=CTRL_IA.mov[m.cod]; if(!mv||ctrlIaPaiDe(m.cod, m.grupo)) continue; const v=ctrlIaViews(mv); if(v<200) continue;
+    CTRL_IA.v200info[m.cod]={views:v, proprias:+mv.views_desde||0, desde:mv.mov_em};
+    CTRL_IA.v200.add(m.cod); (st.famPai?.[m.cod]||[]).forEach(c=>{ if(CTRL_IA.mapa[c]) CTRL_IA.v200.add(c); }); }
   if(velhas.length) sb.from('ctrl_ia_runs').update({decisao:'alterado', decidido_em:new Date().toISOString()}).in('id',velhas.map(r=>r.id)).then(()=>{},()=>{});
 }
 // 👁 estado no BANCO na hora de rodar (CEO 09/12/26): a tela pode estar aberta desde cedo e outra pessoa pode ter avaliado ou rodado
@@ -6784,7 +6806,7 @@ async function ctrlIaFresco(cods, out){
     for(let i=0;i<todos.length;i+=60){ const ch=todos.slice(i,i+60);
       const [a,b,c]=await Promise.all([
         sb.from('ctrl_ia_runs').select('id,cod,decisao,criado_em,autor,proposta').in('cod',ch).gte('criado_em',desde).order('criado_em',{ascending:false}).limit(1000),
-        sb.from('revisao_pendente').select('cod,mov_em,views_desde').in('cod',ch),
+        sb.from('revisao_pendente').select('cod,mov_em,views_desde,views_familia').in('cod',ch),
         sb.from('ctrl_visto_ultimo').select('*').in('cod',ch)]);
       if(a.error||b.error) throw new Error((a.error||b.error).message);
       (a.data||[]).forEach(r=>{ if(!R[r.cod]) R[r.cod]=r; }); (b.data||[]).forEach(r=>M[r.cod]=r); (c.data||[]).forEach(r=>V[r.cod]=r);
@@ -6794,9 +6816,9 @@ async function ctrlIaFresco(cods, out){
     for(const c of cods){ const m=mapa[c]; if(!m) continue; const r=R[c], mv=M[c];
       if(r&&r.decisao==='pendente'&&CTRL_IA.runs[c]?.id!==r.id&&(!mv||new Date(r.criado_em)>new Date(mv.mov_em))){
         res.outro.push({cod:c, txt:`parecer novo de ${String(r.autor||'?').split('@')[0]} (${dh(r.criado_em)})`}); continue; }
-      if(mv&&(+mv.views_desde||0)<200){
+      if(mv&&ctrlIaViews(mv)<200){   // 📶 views da família (pai + filhos)
         const g=fato(c)||filhosDe(c).some(k=>fato(k));
-        if(!g) res.esp.push({cod:c, txt:`avaliado em ${dh(mv.mov_em)} · ${+mv.views_desde||0}/200 views`});
+        if(!g) res.esp.push({cod:c, txt:`avaliado em ${dh(mv.mov_em)} · ${ctrlIaViews(mv)}/200 views`});
       }
     }
   }catch(e){ console.warn('ctrlIaFresco:', e); res.erro=String(e.message||e); }
@@ -6929,6 +6951,15 @@ function ctrlBgtBtn(n){   // 🔔 botão "mudança BGT" da CTRL (CEO 21/12/26): 
   b.title=on?`LIGADO: na tela só os ${k} produto(s) em que ${oque}. Vale para todas as curvas; grupo, geração, busca e estoque 0 continuam valendo. Clique para voltar à lista normal.`
     :`${k} produto(s) em que ${oque}. Clique para deixar só eles na tela (todas as curvas).`;
 }
+function ctrlV200Btn(n){   // 📶 botão "+200 views" da CTRL (CEO 23/12/26): só quem voltou porque a página juntou 200 views desde a última avaliação
+  const b=document.getElementById('sgV200'); if(!b) return;
+  const on=!!st.sgV200, k=n||0, nn=document.getElementById('sgV200N');
+  b.style.borderColor=on?'var(--accent)':''; b.style.boxShadow=on?'inset 0 0 0 1px var(--accent)':'';
+  if(nn) nn.textContent=(typeof nf!=='undefined'?nf.format(k):k);
+  const oque='já foram avaliados e, desde então, a página juntou 200 views ou mais (as do produto e as dos filhos, se tiver) — a amostra para medir o efeito da última avaliação está pronta. Ficam até alguém avaliar de novo: ✓, parecer decidido ou preço enviado';
+  b.title=on?`LIGADO: na tela só os ${k} produto(s) que ${oque}. Vale para todas as curvas; grupo, geração, busca e estoque 0 continuam valendo. Clique para voltar à lista normal.`
+    :`${k} produto(s) que ${oque}. Clique para deixar só eles na tela (todas as curvas).`;
+}
 function ctrlIaN(){
   ctrlTudoBtn();
   const n=document.getElementById('sgIaN'), b=document.getElementById('sgIa'), sel=st.sgSel?.size||0;
@@ -6988,7 +7019,7 @@ function ctrlIaRegrasCompleto(){
       <ol style="margin:4px 0 0 18px;padding:0;line-height:1.45">${linhas.map(l=>`<li>${esc(l)}</li>`).join('')}</ol>
       ${chips?`<div style="margin-top:6px;display:flex;gap:4px;flex-wrap:wrap" title="números que o motor usa — a IA lê o texto acima">${chips}</div>`:''}
       ${P.classes?`<div class="gr" style="margin-top:6px">Limites por curva ABC vs BGT: ${['A','B','C','D'].filter(c=>P.classes[c]).map(c=>`<span class="abcchip abc-${c}" style="margin-left:0">${c}</span> <b>−${(P.classes[c].abaixo*100).toFixed(0)}% … +${(P.classes[c].acima*100).toFixed(0)}%</b>`).join(' &nbsp; ')} <span title="o motor corta a proposta nesses limites; acima do teto da classe ele propõe BAIXAR, e isso só vai com o seu OK">ⓘ</span></div>`:''}
-      <div class="gr" style="margin-top:6px">Controle de "já visto" (CEO 09/12/26): produto avaliado — parecer decidido, ✓ revisado ou ação de preço — sai de 🎯 Para avaliar e vai para ⏳ Aguardando até juntar +200 views. Antes disso o MESMO motivo não o traz de volta: só um fato NOVO, que mudou depois do que estava na tela na avaliação (o banco guarda esses números a cada avaliação), com chip 🔔 — BGT mudou ≥ 2% hoje × o dia útil anterior e também × a BGT vista (ou saiu/voltou do ar), a folga cruzou 1 mês, ou a MC (s1/30d) caiu abaixo de 100% e estava acima quando foi visto. Parecer novo também não traz de volta: rodada em produto ⏳ fica debaixo dele no ⏳ Aguardando. Rodada sem decisão, em produto que não está no ⏳, fica em 🎯 Para avaliar com o parecer logo abaixo, até você confirmar, alterar ou descartar. 👨‍👦 Família (CEO 23/12/26): fato novo num filho traz o pai e os irmãos de volta juntos, com o 🔔 na linha do filho; o 📊 abre pai e filhos na mesma janela, com um salvar para todos; avaliar o pai (✓, parecer ou a janela da família) registra o visto de cada filho.</div>
+      <div class="gr" style="margin-top:6px">Controle de "já visto" (CEO 09/12/26): produto avaliado — parecer decidido, ✓ revisado ou ação de preço — sai de 🎯 Para avaliar e vai para ⏳ Aguardando até juntar +200 views. Antes disso o MESMO motivo não o traz de volta: só um fato NOVO, que mudou depois do que estava na tela na avaliação (o banco guarda esses números a cada avaliação), com chip 🔔 — BGT mudou ≥ 2% hoje × o dia útil anterior e também × a BGT vista (ou saiu/voltou do ar), a folga cruzou 1 mês, ou a MC (s1/30d) caiu abaixo de 100% e estava acima quando foi visto. Parecer novo também não traz de volta: rodada em produto ⏳ fica debaixo dele no ⏳ Aguardando. Rodada sem decisão, em produto que não está no ⏳, fica em 🎯 Para avaliar com o parecer logo abaixo, até você confirmar, alterar ou descartar. 👨‍👦 Família (CEO 23/12/26): fato novo num filho traz o pai e os irmãos de volta juntos, com o 🔔 na linha do filho; o 📊 abre pai e filhos na mesma janela, com um salvar para todos; avaliar o pai (✓, parecer ou a janela da família) registra o visto de cada filho. 📶 As +200 views contam a família junta: as views do pai e as dos filhos desde a avaliação; quem volta por elas ganha a marca 📶 na linha e tem botão próprio para filtrar.</div>
       <div class="gr" style="margin-top:6px">Piso de MC (CEO 09/12/26): 30% no site e 20% no atacado (atacado = BBDI: CF R$ 8 + CV 15% + custo). Subir o preço nunca é barrado pela margem, mesmo que ainda fique abaixo do piso. Baixar e ficar abaixo do piso não é descartado: a recomendação vem com ⚠ "PODEMOS BAIXAR, MAS vai abaixo da regra — aprova?" e só vai com o seu OK (no ✅ e nas aprovações em lote).</div></div>`;
   }
   const ed=document.getElementById('sgIaEd'); if(ed) ed.onclick=()=>ctrlIaEditaRegras(g);
@@ -7524,7 +7555,7 @@ async function ctrlIaRodar(out, lista){
     if(!cods.length){ if(tudoLista) alert(`Nada a rodar: ${fora.size} produto(s) desta lista já foram avaliados (sem fato novo nem +200 views) ou já têm parecer novo de outra pessoa.`); return; }
     if(tudoLista){
       const VERN={avaliar:'🎯 Para avaliar', aguardando:'⏳ Aguardando', tudo:'👁 Tudo'};
-      const filtros=[st.sgG?'grupo '+st.sgG:'todos os grupos', st.sgClasse?(st.sgClasse==='E'?'sem venda (E)':'curva '+st.sgClasse):'todas as curvas', st.sgQ?'busca "'+st.sgQ+'"':'', st.sgAB?'🔁 em teste A/B':VERN[st.sgVer||'avaliar']].filter(Boolean).join(' · ');
+      const filtros=[st.sgG?'grupo '+st.sgG:'todos os grupos', st.sgClasse?(st.sgClasse==='E'?'sem venda (E)':'curva '+st.sgClasse):'todas as curvas', st.sgQ?'busca "'+st.sgQ+'"':'', st.sgBgt?'🔔 mudança BGT':st.sgV200?'📶 +200 views':'', st.sgAB?'🔁 em teste A/B':VERN[st.sgVer||'avaliar']].filter(Boolean).join(' · ');
       if(!confirm(`Nada marcado no ✓: rodar a inteligência em TODOS os ${cods.length} produtos da lista?\n(${filtros})\n\nLeva uns ${Math.max(1,Math.round(cods.length*20/3/60))} min. Quem já tem parecer esperando decisão fica de fora${fora.size?`; ${fora.size} já avaliado(s) sem fato novo ou com parecer novo de outra pessoa também (CEO 09/12/26)`:''}.`)) return;
     }
   }
