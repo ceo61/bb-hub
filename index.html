@@ -334,7 +334,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261223-092840';
+const BUILD='20261223-225812';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -1636,7 +1636,7 @@ async function extratoSecao(host, cod, m, acao, fam){
       ${(bb=>bb&&bb.real_novo?`<span style="flex:none;align-self:center;padding:3px 10px;border:1.5px solid var(--accent);border-radius:8px;color:var(--accent);font-weight:800;font-size:12.5px;white-space:nowrap" title="⚠ este produto está em teste A/B E com desconto BF na loja (−${(+bb.desconto).toFixed(0)}% sobre ${rf2.format(+bb.real_original)}) — o flip do teste e o envio BF podem brigar pelo preço">🖤 PREÇO BF HOJE: ${rf2.format(+bb.real_novo)}</span>`:'')(st.bfBase?.[cod])}`;
   } else {
     // 👨‍👦 na janela da família, no lugar da justificativa e dos botões vai o recado do integrante (#xfNota: BGT de hoje × preço
-    // da caixa, "segue o pai"); a justificativa e o salvar são um só, na barra da família
+    // da caixa e, no filho, o atalho "a mesma mudança do pai"); a justificativa e o salvar são um só, na barra da família
     topoHtml=`${pillGer}${pillRmc}
       <span>Atacado novo<br><input type="number" step="0.01" id="xAtac" value="${vAt!=null?(+vAt).toFixed(2):''}" style="width:92px;text-align:right"><br><span class="gr" id="xMkA"></span></span>
       <span>DE novo<br><input type="number" step="0.01" id="xDe" value="${vDe!=null?(+vDe).toFixed(2):''}" style="width:92px;text-align:right"><br><span class="gr" id="xDesc"></span></span>
@@ -1658,7 +1658,7 @@ async function extratoSecao(host, cod, m, acao, fam){
   // 👨‍👦 papel do produto na família (só na janela da família) e o 🔔 que trouxe ele de volta (nas duas janelas — CEO 23/12/26)
   const papel=!fam?'':cod===fam.pai?'<span style="flex:none;border:1.5px solid var(--accent);background:var(--accent-soft);color:var(--accent);font-weight:800;font-size:11.5px;letter-spacing:.06em;border-radius:6px;padding:2px 9px">PAI</span>'
     :`<span style="flex:none;border:1.5px solid var(--lar);color:var(--lar);font-weight:800;font-size:11.5px;letter-spacing:.04em;border-radius:6px;padding:2px 9px" title="variação vendida DENTRO da página do pai">↳ FILHO de ${esc(fam.pai)}</span>`;
-  const sino=(!acao&&CTRL_IA.gatilho?.[cod])?`<div style="margin:7px 0 0"><span class="chip" style="display:inline-block;white-space:normal;line-height:1.4;padding:3px 9px;color:var(--crit);border-color:var(--crit)" title="fato novo desde a última avaliação deste produto — foi isto que trouxe ele de volta antes das +200 views">🔔 <b>rever:</b> ${esc(CTRL_IA.gatilho[cod])}</span></div>`:'';
+  const sino=(!acao&&CTRL_IA.gatilho?.[cod])?`<div style="margin:7px 0 0"><span class="chip" style="display:inline-block;white-space:normal;line-height:1.4;padding:3px 9px;color:var(--crit);border-color:var(--crit)" title="fato novo desde a última avaliação deste produto${CTRL_IA.v200?.has(cod)?' — ele já tinha voltado pelas 📶 +200 views; o 🔔 mostra o que mais mudou':' — foi isto que trouxe ele de volta antes das +200 views'}">🔔 <b>rever:</b> ${esc(CTRL_IA.gatilho[cod])}</span></div>`:'';
   host.innerHTML=`
     <div style="display:flex;align-items:center;gap:10px">${papel}<h2 style="margin:0;font-size:17px">📊 ${esc(cod)}</h2><a href="https://www.bbbaterias.com.br/${encodeURIComponent(cod.toLowerCase())}" target="_blank" rel="noopener" title="abrir a página do produto no site (nova aba)" style="flex:none;color:var(--accent);font-weight:600;font-size:12.5px;text-decoration:none;border:1px solid var(--hair);border-radius:8px;padding:4px 10px">🌐 ver no site ↗</a><span id="xPrzTag" style="flex:none"></span><span class="gr" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m?.descricao||'')} · extrato do produto</span><button class="btn" id="xDiagBtn" style="padding:6px 14px;flex:none;font-size:12.5px" title="A IA lê folga, mercado, funil e margem deste produto e classifica na matriz de diagnóstico">🧠 Diagnóstico IA</button>${fam?'':'<span id="mcX" style="cursor:pointer;font-size:20px">✕</span>'}</div>${sino}${bfAviso}
     <div class="tablecard" style="padding:11px 16px;margin:10px 0 12px">
@@ -1781,7 +1781,8 @@ async function extratoSecao(host, cod, m, acao, fam){
     ov.querySelector('#xDesc').textContent = desc==null?'':desc>0.05?'desconto de '+nf1.format(desc)+'% do DE pro POR':'⚠ SEM desconto (POR ≥ DE)';
     ov.querySelector('#xMkM').textContent=(+xMl2.value>0?'fica ':'')+hint(+xMl2.value, alvoM, true);
   };
-  // 👨‍👦 na janela da família cada digitação avisa a família: o pai puxa os filhos, e a caixa digitada no filho deixa de seguir o pai
+  // 👨‍👦 na janela da família cada digitação avisa a família (resumo da barra, recados e a conta do atalho "mesma mudança do pai");
+  // digitar no pai NÃO mexe nas caixas dos filhos (CEO 24/12/26)
   [[xAt,'at'],[xDe,'de'],[xa,'av'],[xMl2,'ml']].forEach(([i,campo])=>i.oninput=()=>{ atualiza(); if(fam) fam.digitou(cod, campo); }); atualiza();
   if(fam) return {cod, m, tAB:false, inp:{at:xAt, de:xDe, av:xa, ml:xMl2}, atualiza, nota:ov.querySelector('#xfNota'), alvoS};
   const okProx=ov.querySelector('#xOkProx');
@@ -1833,13 +1834,16 @@ async function extratoSecao(host, cod, m, acao, fam){
    mesmo tempo, porque senão fica muito difícil analisar. Pode ficar corrido na tela para baixo: o analista vai vendo, ajustando e
    rolando a tela, e quando finalizar, salva toda a família."
    - cada integrante tem o extrato inteiro e as suas caixas de preço (extratoSecao), um embaixo do outro;
-   - o filho acompanha o pai (mesmo %, com a régua da BGT e a tarja do Google dele — ctrlIaFilhoProposta) enquanto ninguém digitar
-     na caixa do filho; digitou no filho, vale o digitado, e o ↺ devolve a caixa para "segue o pai";
+   - (CEO 24/12/26, pedido dos analistas) cada um é decidido por si: mexer no pai NÃO mexe nas caixas dos filhos — "a análise agora
+     é com todos os dados ali". Em 23/12 o filho acompanhava o pai até alguém digitar na caixa dele; saiu. Ficou só um atalho no
+     recado do filho ("a mesma mudança do pai aqui seria… · usar nas caixas" — mesmo %, com a régua da BGT e a tarja do Google
+     dele, ctrlIaFilhoProposta), que só age se o analista clicar;
    - um salvar só: quem mudou de preço vira ação na fila de revisão de sempre; quem não mudou é registrado como conferido (✓).
      Todos entram na MESMA gravação: o "visto" de cada um é gravado na mesma hora e o 🔔 de cada um limpa junto;
    - integrante em teste A/B aparece para consulta e fica fora do salvar (o preço é do teste);
-   - filho com estoque 0, quando o filtro 📦 está ligado, não entra na janela: segue o pai sozinho, como sempre foi. */
-function extratoFamiliaDe(cod){   // → {pai, filhos (na janela), fora (seguem o pai sozinhos)} ou null = produto sem família na CTRL (janela individual)
+   - filho com estoque 0, quando o filtro 📦 está ligado, não entra na janela: ninguém está olhando para ele, então recebe a mesma
+     mudança do pai, como sempre foi (com o filtro desligado ele entra na janela e é decidido por si, como os outros). */
+function extratoFamiliaDe(cod){   // → {pai, filhos (na janela), fora (recebem a mudança do pai sozinhos)} ou null = produto sem família na CTRL (janela individual)
   const M=CTRL_IA.mapa; if(!M||!M[cod]) return null;
   const pai=ctrlIaPaiDe(cod)||cod; if(!M[pai]) return null;
   const todos=(st.famPai?.[pai]||[]).filter(c=>c!==pai&&M[c]); if(!todos.length) return null;
@@ -1851,14 +1855,14 @@ async function abreExtratoFamilia(fam, foco){
   let ov=document.getElementById('mcModal');
   if(!ov){ ov=document.createElement('div'); ov.id='mcModal'; document.body.appendChild(ov); }
   ov.className='aclov xfam';   // as outras janelas voltam para 'aclov' sozinhas (todas regravam a classe ao abrir)
-  const H={}, manual={};   // H: cod → o que a seção devolve (caixas de preço) · manual: filho → {av, at} = caixa digitada à mão, não segue mais o pai
+  const H={}, usou={};   // H: cod → o que a seção devolve (caixas de preço) · usou: filho → true = caixas preenchidas pelo atalho "mesma mudança do pai" e não digitadas depois
   let pronto=false, salvo=false, tSegue=null;
   const n=v=>rf2.format(v), pv=x=>(x>0?'+':'')+nf1.format(x*100)+'%';
   const dif=(a,b)=>a!=null&&a>0&&(b==null||Math.abs(a-b)>0.015);   // mesma tolerância do extrato individual (arredondamento do ×0,95)
   const le=h=>{ const m=h.m, av=+h.inp.av.value||null, de=+h.inp.de.value||null, at=+h.inp.at.value||null, ml=+h.inp.ml.value||null;
     return {av, de, at, ml, chAv:dif(av,m.p_site), chDe:dif(de,m.p_site_de), chAt:dif(at,m.p_atacado), chMl:dif(ml,m.p_marketplace)}; };
   const mudou=h=>{ if(!h?.inp) return false; const v=le(h); return v.chAv||v.chDe||v.chAt||v.chMl; };
-  // por que o filho ficou com este preço ao seguir o pai: o site (com a régua da BGT e a tarja dele) e, se o pai mexeu, o atacado
+  // como sai "a mesma mudança do pai" neste filho: o site (com a régua da BGT e a tarja dele) e, se o pai mexeu, o atacado
   const motSegue=(h, curto)=>{ const s=String(h.segue.reg.motivo||''), a=String(h.segue.pr.motivo_atac||'');
     return (curto?s.replace(/^família \(CEO 02\/12\/26\): /,''):s)+(a&&!/mantém/.test(a)?' · atacado: '+a:''); };
   // há preço digitado (ou justificativa escrita) que ainda não foi salvo? — fechar, Esc e os botões que saem da janela perguntam antes
@@ -1875,9 +1879,9 @@ async function abreExtratoFamilia(fam, foco){
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0;font-size:17px">👨‍👦 Família ${esc(fam.pai)}</h2>
       <span class="gr" style="flex:1;min-width:220px">o pai e ${fam.filhos.length} filho(s) na mesma janela, um embaixo do outro</span>
       <span id="xfX" style="cursor:pointer;font-size:20px" title="fechar">✕</span></div>
-    <p class="gr" style="margin:6px 0 2px">Veja, ajuste e role para baixo: cada produto tem o extrato dele e as caixas de preço dele. O que você mudar no <b>pai</b> (site e atacado) os <b>filhos</b> acompanham no mesmo %, até você digitar na caixa do filho — aí vale o que você digitou. No fim, <b>um salvar só</b>, na barra de baixo: quem mudou vai para a fila de revisão de sempre e quem não mudou fica registrado como conferido.</p>
+    <p class="gr" style="margin:6px 0 2px">Veja, ajuste e role para baixo: cada produto tem o extrato dele e as caixas de preço dele, e <b>cada um é decidido por si</b>: mexer no pai não mexe nos filhos. No fim, <b>um salvar só</b>, na barra de baixo: quem mudou vai para a fila de revisão de sempre e quem não mudou fica registrado como conferido.</p>
     <div id="xfSecoes">${cods.map(c=>`<section id="${sid(c)}" style="margin:14px 0 0;padding:12px 14px 14px;border:1px solid var(--hair);border-left:4px solid ${c===fam.pai?'var(--accent)':'var(--lar)'};border-radius:12px;scroll-margin-top:12px"><div class="carregando">Montando o extrato de ${esc(c)}…</div></section>`).join('')}</div>
-    <p class="gr" style="margin:12px 0 0">Semanas fechadas seg–dom + linha <b style="color:var(--accent)">EM CURSO</b> (semana aberta: parcial, com saldo, custo e preços de HOJE — é ela que se olha para precificar). Preços de tabela, custo e saldo acumulam desde 15-16/07/26; BGT desde 13/06/26; vendas, lucro, views e ads têm 12 meses. Folga aproximada (giro total 60d÷2, sem excluir lotões).${fam.fora.length?` <b>📦 Fora desta janela</b> (estoque 0, filtro ligado): ${esc(fam.fora.join(', '))} — ${fam.fora.length>1?'seguem':'segue'} o pai no mesmo %, como sempre.`:''}</p>
+    <p class="gr" style="margin:12px 0 0">Semanas fechadas seg–dom + linha <b style="color:var(--accent)">EM CURSO</b> (semana aberta: parcial, com saldo, custo e preços de HOJE — é ela que se olha para precificar). Preços de tabela, custo e saldo acumulam desde 15-16/07/26; BGT desde 13/06/26; vendas, lucro, views e ads têm 12 meses. Folga aproximada (giro total 60d÷2, sem excluir lotões).${fam.fora.length?` <b>📦 Fora desta janela</b> (estoque 0, filtro ligado): ${esc(fam.fora.join(', '))} — como não ${fam.fora.length>1?'estão':'está'} aqui para análise, ${fam.fora.length>1?'recebem':'recebe'} a mesma mudança do pai, no mesmo %. Para decidir por ${fam.fora.length>1?'eles':'ele'}, desligue o filtro 📦 e abra a família de novo.`:''}</p>
     <div id="xfBarra" style="position:sticky;bottom:0;z-index:6;margin:14px -22px 0;padding:10px 22px 12px;background:var(--surface);border-top:2px solid var(--accent);border-radius:0 0 14px 14px;box-shadow:0 -8px 18px rgba(12,14,18,.10)">
       <div id="xfResumo" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:12px"></div>
       <div id="xfAviso" style="font-size:12px;font-weight:600;color:var(--warn)"></div>
@@ -1890,15 +1894,20 @@ async function abreExtratoFamilia(fam, foco){
     </div></div>`;
   const q=s=>ov.querySelector(s), msg=(t,cor)=>{ const el=q('#xfMsg'); if(el){ el.textContent=t; el.style.color=cor||''; } };
   q('#xfX').onclick=fecha;
-  // o filho acompanha o pai: mesmo % no site e no atacado, com a régua da BGT e a tarja do Google DELE — só nas caixas não digitadas
-  const segue=()=>{ const hP=H[fam.pai], mP=M[fam.pai]; if(!hP?.inp) return;   // pai em teste A/B: não há mudança para acompanhar
-    const at0=mP.p_atacado!=null?+mP.p_atacado:null, avP=+hP.inp.av.value||0, atP=+hP.inp.at.value||0;
-    const itPai={cod:fam.pai, f:{cod:fam.pai, grupo:mP.grupo, p_site:+mP.p_site, atac:at0}}, chP={site:avP>0?avP:+mP.p_site, atac:atP>0?atP:at0};
-    for(const c of fam.filhos){ const h=H[c]; if(!h?.inp) continue; const mf=manual[c]=manual[c]||{};
-      try{ h.segue=ctrlIaFilhoProposta(itPai, ctrlIaFatos(M[c]), chP); }catch(e){ console.warn('segue o pai', c, e); h.segue=null; continue; }   // sem a conta, a caixa do filho fica como está (o analista digita)
-      if(!mf.av&&h.segue.pr.site>0) h.inp.av.value=(+h.segue.pr.site).toFixed(2);
-      if(!mf.at&&h.segue.pr.atac!=null) h.inp.at.value=(+h.segue.pr.atac).toFixed(2);
-      h.atualiza(); } };
+  // 👨‍👦 (CEO 24/12/26) cada integrante é decidido por si: mexer no pai NÃO mexe nas caixas dos filhos. Aqui fica só a conta de quanto
+  // seria "a mesma mudança do pai" em cada filho (mesmo % no site e no atacado, com a régua da BGT e a tarja do Google DELE): o recado
+  // do filho oferece como atalho e ela só entra nas caixas se o analista clicar. Pai sem mudança no site nem no atacado = nada a oferecer.
+  const mesmaDoPai=()=>{ const hP=H[fam.pai], mP=M[fam.pai];
+    for(const c of fam.filhos){ if(H[c]) H[c].segue=null; }
+    if(!hP?.inp) return;   // pai em teste A/B: não há mudança para comparar
+    const vP=le(hP); if(!vP.chAv&&!vP.chAt) return;
+    const at0=mP.p_atacado!=null?+mP.p_atacado:null;
+    const itPai={cod:fam.pai, f:{cod:fam.pai, grupo:mP.grupo, p_site:+mP.p_site, atac:at0}}, chP={site:vP.chAv?vP.av:+mP.p_site, atac:vP.chAt?vP.at:at0};
+    for(const c of fam.filhos){ const h=H[c]; if(!h?.inp) continue;
+      try{ h.segue=ctrlIaFilhoProposta(itPai, ctrlIaFatos(M[c]), chP); }catch(e){ console.warn('mesma mudança do pai', c, e); h.segue=null; } } };
+  // as caixas do filho estão com "a mesma mudança do pai"? (site e atacado iguais à conta de agora)
+  const igualPai=(h, av, at)=>{ const s=h?.segue?.pr; if(!s) return null;
+    return {s, jaS:!(s.site>0)||Math.abs((av||0)-s.site)<=0.015, jaA:s.atac==null||(at!=null&&Math.abs(at-s.atac)<=0.015)}; };
   const pinta=()=>{ if(!pronto) return;
     let mud=0, conf=0; const dir={};
     q('#xfResumo').innerHTML=cods.map(c=>{ const h=H[c], ehPai=c===fam.pai; let corpo='não carregou', cor='var(--crit)';
@@ -1922,22 +1931,27 @@ async function abreExtratoFamilia(fam, foco){
       else if(z?.cc_avista) L.push(`<b>BGT sem estoque na Bringit</b>${z.sem_estoque_desde?' desde '+dl(z.sem_estoque_desde):''} <span class="gr">(anuncia ${n(+z.cc_avista)}, mas não vale como referência)</span>`);
       else if(u?.cc_avista) L.push(`<b>BGT fora do ar</b> desde ${dl(u.data)} <span class="gr">(último preço visto ${n(+u.cc_avista)})</span>`);
       else L.push('<span class="gr">sem BGT para este produto</span>');
-      if(c===fam.pai) L.push('<span class="gr">o que mudar aqui no site e no atacado os filhos acompanham no mesmo % — menos na caixa que você digitar no filho</span>');
-      else { const mf=manual[c]||{}, dig=[mf.av&&'site', mf.at&&'atacado'].filter(Boolean);
-        if(dig.length) L.push(`✍ <b>${dig.join(' e ')} digitado à mão</b>: não acompanha mais o pai · <a href="#" data-xfvolta="${esc(c)}">↺ voltar a seguir o pai</a>`);
-        if(h.segue&&dig.length<2) L.push(`↳ <b>segue o pai:</b> ${esc(motSegue(h, true))}`); }
+      // 👨‍👦 atalho opcional (CEO 24/12/26): o pai mudou e este filho não está com a mesma mudança → mostra quanto seria e oferece
+      // pôr nas caixas. Nada entra sozinho. Depois de usar, o ↺ devolve as caixas do filho para o preço de hoje.
+      if(c!==fam.pai){ const g=igualPai(h, av, at);
+        if(g&&g.jaS&&g.jaA){ if(usou[c]) L.push(`↳ <b>mesma mudança do pai</b> nas caixas <span class="gr">(${esc(motSegue(h, true))})</span> · <a href="#" data-xfdesfaz="${esc(c)}" style="color:var(--accent);font-weight:600;white-space:nowrap">↺ voltar ao preço de hoje</a>`); }
+        else if(g){ const p=[]; if(!g.jaS) p.push(`site <b>${n(g.s.site)}</b>${m.p_site>0?` <span class="gr">${pv(g.s.site/m.p_site-1)}</span>`:''}`); if(!g.jaA) p.push(`atacado <b>${n(g.s.atac)}</b>`);
+          L.push(`<span class="gr">↳ a mesma mudança do pai aqui seria</span> ${p.join(' · ')} · <a href="#" data-xfusa="${esc(c)}" style="color:var(--accent);font-weight:600;white-space:nowrap" title="${esc(motSegue(h, true))} — clique para pôr estes valores nas caixas deste filho; sem clicar, nada muda aqui">usar nas caixas</a>`); } }
       h.nota.innerHTML=L.join('<br>');
-      h.nota.querySelectorAll('[data-xfvolta]').forEach(a=>a.onclick=ev=>{ ev.preventDefault(); manual[a.dataset.xfvolta]={}; segue(); pinta(); }); } };
+      h.nota.querySelectorAll('[data-xfusa]').forEach(a=>a.onclick=ev=>{ ev.preventDefault(); const k=a.dataset.xfusa, hk=H[k], s=hk?.segue?.pr; if(!s||!hk.inp) return;
+        if(s.site>0) hk.inp.av.value=(+s.site).toFixed(2); if(s.atac!=null) hk.inp.at.value=(+s.atac).toFixed(2); usou[k]=true; hk.atualiza(); pinta(); });
+      h.nota.querySelectorAll('[data-xfdesfaz]').forEach(a=>a.onclick=ev=>{ ev.preventDefault(); const k=a.dataset.xfdesfaz, hk=H[k]; if(!hk?.inp) return;
+        hk.inp.av.value=hk.m.p_site!=null?(+hk.m.p_site).toFixed(2):''; hk.inp.at.value=hk.m.p_atacado!=null?(+hk.m.p_atacado).toFixed(2):''; usou[k]=false; hk.atualiza(); pinta(); }); } };
   const ctx={pai:fam.pai, sujo, digitou:(cod, campo)=>{
-    if(cod!==fam.pai&&(campo==='av'||campo==='at')) (manual[cod]=manual[cod]||{})[campo]=true;
-    if(cod===fam.pai&&(campo==='av'||campo==='at')){ clearTimeout(tSegue); tSegue=setTimeout(()=>{ segue(); pinta(); }, 350); }   // espera a pessoa terminar de digitar: preço pela metade não vira preço de filho
+    if(cod!==fam.pai&&(campo==='av'||campo==='at')) usou[cod]=false;   // digitou no filho: o preço é o que foi digitado
+    if(cod===fam.pai&&(campo==='av'||campo==='at')){ clearTimeout(tSegue); tSegue=setTimeout(()=>{ mesmaDoPai(); pinta(); }, 350); }   // espera a pessoa terminar de digitar para refazer a conta do atalho (as caixas dos filhos não mudam)
     pinta(); }};
   // histórico de preço do site dos integrantes: a tarja do Google do filho usa (sem ele, todo filho é tratado como "provável tarja")
   await Promise.all([ctrlIaHistCarrega(cods.map(c=>M[c])).catch(()=>{}),
     ...cods.map(async c=>{ const host=q('#'+sid(c)); try{ H[c]=await extratoSecao(host, c, M[c], null, ctx); }
       catch(e){ console.warn('extrato da família', c, e); if(host) host.innerHTML=`<div class="carregando" style="color:var(--crit)">Não consegui montar o extrato de ${esc(c)}: ${esc(e.message||e)}</div>`; } })]);
   if(!document.body.contains(ov)||!q('#xfBarra')) return;   // fecharam (ou outra janela entrou no lugar) enquanto carregava
-  pronto=true; segue(); pinta();
+  pronto=true; mesmaDoPai(); pinta();   // pai que abre com preço proposto (✏️ Alterar do parecer): os filhos abrem no preço de hoje, com o atalho no recado
   const faltou=cods.filter(c=>!H[c]);
   msg(faltou.length?`⚠ não consegui montar ${faltou.join(', ')} — feche e abra a família de novo antes de salvar`:'', 'var(--crit)');
   if(faltou.length) return;
@@ -1949,20 +1963,22 @@ async function abreExtratoFamilia(fam, foco){
     ml_atual:h.m.p_marketplace??null, ml_sugerido:null, aprovado_por:null, justificativa:null, obs:null, ...o});
   const fila=()=>(st.email===ADMIN||st.email===REVISOR1)?'na fila de revisão final':'na 1ª revisão ('+REV1_NOME+')';
   bS.onclick=async()=>{
-    clearTimeout(tSegue); segue(); pinta();   // vale o que está nas caixas agora
+    clearTimeout(tSegue); mesmaDoPai(); pinta();   // vale o que está nas caixas agora (a conta do atalho só serve para rotular quem usou)
     const L=vivos().map(h=>({h, v:le(h)})), M1=L.filter(x=>x.v.chAv||x.v.chDe||x.v.chAt||x.v.chMl), C1=L.filter(x=>!M1.includes(x));
     if(!M1.length) return msg('nenhum preço mudou — nada enviado. Para registrar a família como conferida, use "✓ Família sem ajuste → próximo".');
     const just=q('#xfJust').value.trim();
     if(!just){ msg('escreva a justificativa da mudança', 'var(--crit)'); q('#xfJust').focus(); return; }
     bS.disabled=bO.disabled=true; msg('salvando a família…');
     const {data:{user}}=await sb.auth.getUser(), email=user?.email||'?';
-    const rows=[...M1.map(({h, v})=>{ const ehPai=h.cod===fam.pai, mf=manual[h.cod]||{}, seg=!ehPai&&h.segue&&!(v.chAv&&mf.av)&&!(v.chAt&&mf.at)&&!v.chDe&&!v.chMl;   // seg = o filho só acompanhou o pai
+    const rows=[...M1.map(({h, v})=>{ const ehPai=h.cod===fam.pai, g=ehPai?null:igualPai(h, v.av||+h.m.p_site, v.at||(h.m.p_atacado!=null?+h.m.p_atacado:null));
+        const seg=!!(g&&usou[h.cod]&&g.jaS&&g.jaA&&!v.chDe&&!v.chMl);   // seg = o analista usou o atalho: o filho vai com a mesma mudança do pai (e não digitou por cima)
         const partes=[v.chAv&&'POR a gravar: '+(+(v.av/0.95).toFixed(2)), v.chDe&&'DE '+v.de.toFixed(2), v.chAt&&'atacado '+v.at.toFixed(2), v.chMl&&'ML '+v.ml.toFixed(2)].filter(Boolean);
         return linha(h, {status:'aprovado', diagnostico:ehPai?'extrato da família':seg?'👨‍👦 família · segue o pai '+fam.pai+' (extrato da família)':'extrato da família · filho de '+fam.pai+' com preço próprio',
           preco_sugerido:v.chAv?+v.av.toFixed(2):null, de_sugerido:v.chDe?+v.de.toFixed(2):null, atac_sugerido:v.chAt?+v.at.toFixed(2):null, ml_sugerido:v.chMl?+v.ml.toFixed(2):null,
           aprovado_por:email, justificativa:(seg?motSegue(h)+' | pai: '+just:just).slice(0,900), obs:partes.join(' · ')+' (via extrato da família '+fam.pai+')'}); }),
       ...C1.map(({h})=>linha(h, {aprovado_por:email, obs:'conferido no extrato da família '+fam.pai+' — sem mudança de preço'}))];
-    // filhos que não estão na janela (estoque 0 com o filtro ligado) seguem o pai sozinhos, como no extrato de sempre
+    // filhos que não estão na janela (estoque 0 com o filtro ligado): ninguém está olhando para eles, então recebem a mesma mudança
+    // do pai, como no extrato de sempre — é o único ponto da janela em que o filho ainda acompanha o pai (CEO 24/12/26)
     const vP=H[fam.pai].inp?le(H[fam.pai]):null, naJanela=new Set(cods);
     const extra=vP?ctrlIaFamiliaLinhas(fam.pai, M[fam.pai], vP.chAv?vP.av:null, vP.chAt?vP.at:null, email, just, 'extrato da família').rows.filter(r=>!naJanela.has(r.cod)):[];
     extra.forEach(r=>rows.push({...linha({cod:r.cod, m:{}}, {}), ...r, status:'aprovado'}));
@@ -5009,7 +5025,7 @@ async function renderSugestoes(){
   const lista=baseDe(VER, st.sgAB);
   st.sgSel=st.sgSel||new Set();
   $('#conteudo').innerHTML=`
-    <p style="margin:0 0 12px;color:var(--muted);font-size:12.5px">Canal: <b>site (002)</b>. Como funciona o preço no site: o produto é publicado com um preço <b>DE</b> (riscado, de vitrine) e um <b>POR</b>; quem paga no PIX leva <b>−5%</b> sobre o POR — então o que ele paga de verdade é POR×0,95. <b>Aqui você trabalha sempre com o preço final à vista</b> (o que o cliente paga); eu calculo sozinho o POR a publicar (arredondado para terminar em ,90). Markup ML é sobre o líquido (−16% comissão, −R$20 frete). <b>A edição de preço acontece no extrato 📊 do produto</b> — os campos lá vêm sempre preenchidos com o preço ATUAL de cada canal (sem sugestão automática); o que você alterar e salvar entra na fila. <b>O DE é sempre manual</b> (eu não recalculo DE). Alvos = mediana do markup por canal (UN) × grupo × geração — referência informativa; grupo com menos de 8 produtos não forma mediana e a linha aparece com alvo <b>—</b> (a referência é o seu julgamento) · "converte bem" = taxa ≥ ${nf1.format(medConv)}%. <b>Todos os produtos com regra aplicável estão listados</b> — a decisão é do analista. Curvas <b>A/B/C/D</b> = participação na venda de 12 meses dentro do grupo; <b>E</b> = sem venda nos últimos 12 meses. Clique nos títulos das colunas para ordenar (2º clique inverte). Clique no <b>código do produto</b> para o raio-X de MC: lucro bruto 365dd e o ritmo 90/60/30 dias e semanas, por canal — é ele que diz se o preço atual está entregando. Aprovar <b>não altera preço</b> — só entra na fila de execução. <b>👨‍👦 Pai/filho:</b> produto com variação (ex.: BB11-DE080 → DE080-H, a versão de 9 células vendida DENTRO da mesma página) aparece com o filho <b style="color:var(--lar)">↳ grudado e indentado</b> logo abaixo do pai, sempre — mesmo que um filtro escondesse o filho. O investimento de Ads concentra no pai (~80%; o Google escolhe qual variação servir), então o <b>ROAS MC vale na linha do pai</b>: lá MC 002 e Ads já somam a família inteira (👨‍👦); a linha do filho aponta "→ pai". Views e compras continuam individuais de cada um (a atribuição por SKU está correta — conferida 05/11/26). O <b>📊 de um produto de família abre o pai e os filhos na mesma janela</b>, um embaixo do outro: o que mudar no pai os filhos acompanham no mesmo %, até você digitar na caixa do filho; no fim, um salvar só para a família. <b>Fato novo num filho</b> (🔔 na linha dele — a BGT dele mudou, por exemplo) traz o pai e os irmãos de volta para a lista, mesmo antes das +200 views; o ✓ do pai confere a família inteira. As <b>+200 views contam a família junta</b> (as do pai e as dos filhos desde a avaliação); quem volta por elas ganha a marca <b>📶 +200 views</b> na linha, e o botão 📶 deixa só eles na tela.</p>
+    <p style="margin:0 0 12px;color:var(--muted);font-size:12.5px">Canal: <b>site (002)</b>. Como funciona o preço no site: o produto é publicado com um preço <b>DE</b> (riscado, de vitrine) e um <b>POR</b>; quem paga no PIX leva <b>−5%</b> sobre o POR — então o que ele paga de verdade é POR×0,95. <b>Aqui você trabalha sempre com o preço final à vista</b> (o que o cliente paga); eu calculo sozinho o POR a publicar (arredondado para terminar em ,90). Markup ML é sobre o líquido (−16% comissão, −R$20 frete). <b>A edição de preço acontece no extrato 📊 do produto</b> — os campos lá vêm sempre preenchidos com o preço ATUAL de cada canal (sem sugestão automática); o que você alterar e salvar entra na fila. <b>O DE é sempre manual</b> (eu não recalculo DE). Alvos = mediana do markup por canal (UN) × grupo × geração — referência informativa; grupo com menos de 8 produtos não forma mediana e a linha aparece com alvo <b>—</b> (a referência é o seu julgamento) · "converte bem" = taxa ≥ ${nf1.format(medConv)}%. <b>Todos os produtos com regra aplicável estão listados</b> — a decisão é do analista. Curvas <b>A/B/C/D</b> = participação na venda de 12 meses dentro do grupo; <b>E</b> = sem venda nos últimos 12 meses. Clique nos títulos das colunas para ordenar (2º clique inverte). Clique no <b>código do produto</b> para o raio-X de MC: lucro bruto 365dd e o ritmo 90/60/30 dias e semanas, por canal — é ele que diz se o preço atual está entregando. Aprovar <b>não altera preço</b> — só entra na fila de execução. <b>👨‍👦 Pai/filho:</b> produto com variação (ex.: BB11-DE080 → DE080-H, a versão de 9 células vendida DENTRO da mesma página) aparece com o filho <b style="color:var(--lar)">↳ grudado e indentado</b> logo abaixo do pai, sempre — mesmo que um filtro escondesse o filho. O investimento de Ads concentra no pai (~80%; o Google escolhe qual variação servir), então o <b>ROAS MC vale na linha do pai</b>: lá MC 002 e Ads já somam a família inteira (👨‍👦); a linha do filho aponta "→ pai". Views e compras continuam individuais de cada um (a atribuição por SKU está correta — conferida 05/11/26). O <b>📊 de um produto de família abre o pai e os filhos na mesma janela</b>, um embaixo do outro, cada um com as caixas de preço dele e decidido por si (mexer no pai não mexe no filho); no fim, um salvar só para a família. <b>Fato novo num filho</b> (🔔 na linha dele — a BGT dele mudou, por exemplo) traz o pai e os irmãos de volta para a lista, mesmo antes das +200 views; o ✓ do pai confere a família inteira. As <b>+200 views contam a família junta</b> (as do pai e as dos filhos desde a avaliação); quem volta por elas ganha a marca <b>📶 +200 views</b> na linha, e o botão 📶 deixa só eles na tela.</p>
     ${(()=>{
       const anal=c=>{const t=out.filter(m=>m._classe===c);return {tot:t.length, falt:t.filter(m=>!pendSet.has(m.cod)&&!ocultosMov[m.cod]).length};};
       const dia=new Date().getDay();
@@ -6702,12 +6718,14 @@ function ctrlIaBadge(cod){
   if(CTRL_IA.gatilho[cod]){ const v=CTRL_IA.visto[cod], dh=d=>new Date(d).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
     const ref=v?`na última avaliação (${dh(v.visto_em)}${v.autor&&!/backfill/.test(v.autor)?' · '+esc(String(v.autor).split('@')[0]):''})`:(CTRL_IA.runs[cod]?`na última rodada da inteligência (${dh(CTRL_IA.runs[cod].criado_em)})`:'na última avaliação');
     // linha própria e largura limitada (CEO 20/12/26): o motivo longo esticava a coluna fixa do Produto e empurrava a grade
-    h+=`<br><span class="chip cel-quebra" style="padding:2px 6px;margin-top:3px;color:var(--crit);border-color:var(--crit)" title="voltou antes das +200 views por um FATO NOVO — mudou depois do que estava na tela ${ref}; o mesmo motivo não traz de volta (CEO 09/12/26). BGT: a de hoje está ≥ 2% diferente da que estava na tela na avaliação, ou saiu do ar / apareceu, ou a Bringit zerou / voltou a ter estoque — fica até alguém avaliar (CEO 15/12/26) · folga: cruzou 1 mês · MC s1/30d: caiu abaixo de 100% e estava acima quando foi visto">🔔 <b>rever:</b> ${esc(CTRL_IA.gatilho[cod])}</span>`; }
+    // 📶🔔 (CEO 24/12/26) quem já tinha voltado pelas +200 views também mostra o fato novo: fica com as duas marcas
+    const mvB=CTRL_IA.mov?.[cod], jaVoltou=!!CTRL_IA.v200?.has(cod)||(!!mvB&&ctrlIaViews(mvB)>=200);
+    h+=`<br><span class="chip cel-quebra" style="padding:2px 6px;margin-top:3px;color:var(--crit);border-color:var(--crit)" title="${jaVoltou?'FATO NOVO depois da última avaliação (o produto já tinha voltado pelas 📶 +200 views; o 🔔 mostra o que mais mudou)':'voltou antes das +200 views por um FATO NOVO'} — mudou depois do que estava na tela ${ref}; o mesmo motivo não traz de volta (CEO 09/12/26). BGT: a de hoje está ≥ 2% diferente da que estava na tela na avaliação, ou saiu do ar / apareceu, ou a Bringit zerou / voltou a ter estoque — fica até alguém avaliar (CEO 15/12/26) · folga: cruzou 1 mês · MC s1/30d: caiu abaixo de 100% e estava acima quando foi visto">🔔 <b>rever:</b> ${esc(CTRL_IA.gatilho[cod])}</span>`; }
   // 👨‍👦🔔 pai no ⏳ com fato novo num FILHO (CEO 23/12/26): a família volta junta — o motivo está no 🔔 da linha do filho, logo abaixo
   // 📶 voltou porque a página juntou 200 views desde a última avaliação (CEO 23/12/26: antes voltava sem marca nenhuma)
-  else if(CTRL_IA.v200info?.[cod]){ const x=CTRL_IA.v200info[cod], fil=x.views-x.proprias, dq=new Date(x.desde).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'});
+  if(CTRL_IA.v200info?.[cod]){ const x=CTRL_IA.v200info[cod], fil=x.views-x.proprias, dq=new Date(x.desde).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'});
     h+=`<br><span class="chip cel-quebra" style="padding:2px 6px;margin-top:3px;color:var(--accent);border-color:var(--accent)" title="já foi avaliado em ${dq} e, desde então, a página juntou ${nf.format(x.views)} views${fil>0?` (${nf.format(x.proprias)} do pai + ${nf.format(fil)} dos filhos — a família conta junta, CEO 23/12/26)`:''}: a amostra para medir o efeito da última avaliação está pronta. Fica até alguém avaliar de novo (✓, parecer decidido ou preço enviado).">📶 <b>+200 views:</b> ${nf.format(x.views)} desde ${dq}${fil>0?` (pai ${nf.format(x.proprias)} + filhos ${nf.format(fil)})`:''}</span>`; }
-  else if(CTRL_IA.famGat?.[cod]?.length) h+=`<br><span class="chip cel-quebra" style="padding:2px 6px;margin-top:3px;color:var(--crit);border-color:var(--crit)" title="este produto já foi avaliado e está juntando as +200 views, mas um FILHO teve um fato novo (o 🔔 está na linha do filho, logo abaixo). A família volta junta para a avaliação (CEO 23/12/26): abra o 📊 para ver e ajustar pai e filhos na mesma janela; o ✓ do pai confere a família inteira.">👨‍👦🔔 <b>filho com fato novo:</b> ${esc(CTRL_IA.famGat[cod].join(', '))}</span>`;
+  else if(!CTRL_IA.gatilho[cod]&&CTRL_IA.famGat?.[cod]?.length) h+=`<br><span class="chip cel-quebra" style="padding:2px 6px;margin-top:3px;color:var(--crit);border-color:var(--crit)" title="este produto já foi avaliado e está juntando as +200 views, mas um FILHO teve um fato novo (o 🔔 está na linha do filho, logo abaixo). A família volta junta para a avaliação (CEO 23/12/26): abra o 📊 para ver e ajustar pai e filhos na mesma janela; o ✓ do pai confere a família inteira.">👨‍👦🔔 <b>filho com fato novo:</b> ${esc(CTRL_IA.famGat[cod].join(', '))}</span>`;
   return `<span data-iab="${esc(cod)}">${h}</span>`;
 }
 function ctrlIaBadgeAtualiza(cod){ const el=document.querySelector(`[data-iab="${CSS.escape(cod)}"]`); if(el) el.outerHTML=ctrlIaBadge(cod); }   // chip da linha acompanha rodada/decisão sem recarregar (CEO 02/12/26)
@@ -6722,7 +6740,9 @@ function ctrlIaBadgeAtualiza(cod){ const el=document.querySelector(`[data-iab="$
    👨‍👦 FAMÍLIA (CEO 23/12/26): o filho nunca aparece sozinho, então o 🔔 dele ficava escondido enquanto o pai juntava views
    (68 filhos em 23/12, 33 por BGT). Agora o fato novo num filho traz a família: o pai continua no ⏳ (CTRL_IA.espera), mas entra
    em 🎯 puxado pelo filho (CTRL_IA.famGat[pai] = filhos com 🔔; ctrlIaPaiNaTela). Vale também para o filho que não está no ⏳
-   e só estava fora da tela porque o pai espera. Avaliar o pai é avaliar a família: o visto dos filhos é gravado junto. --- */
+   e só estava fora da tela porque o pai espera. Avaliar o pai é avaliar a família: o visto dos filhos é gravado junto.
+   📶🔔 (CEO 24/12/26): o fato novo é conferido em todo produto já avaliado — também em quem já voltou pelas +200 views (antes só
+   no ⏳). Não muda quem está na lista (ele já estava em 🎯): acrescenta o chip 🔔 e põe a mudança de BGT dele no botão 🔔. --- */
 function ctrlIaGatilho(m, r, v, info){   // info (opcional): recebe info.bgt = algum motivo é da BGT (filtro 🔔 mudança BGT, CEO 21/12/26)
   const f0=v||r?.proposta?.fatos; if(!f0) return null; const f=ctrlIaFatos(m); const out=[];
   const pct=v=>(v>0?'+':'')+(v*100).toFixed(0)+'%', d2=v=>Math.min(v,99).toFixed(2).replace('.',',');
@@ -6772,12 +6792,13 @@ function ctrlIaFunil(ocultosMov, out, revp, pendSet){
       if(Math.abs((+m.p_site||0)-(+r.proposta.fatos.p_site||0))>0.005){ velhas.push(r); r.decisao='alterado'; }   // preço mudou depois da rodada: superada
       else pend=!mv||new Date(r.criado_em)>new Date(mv.mov_em);
     }
-    // 👨‍👦 filho que não está no ⏳, mas o pai ainda não juntou 200 views DELE: o fato novo no filho também conta (CEO 23/12/26).
-    // Vale mesmo quando a família já voltou pelas 📶 +200 views somadas — senão o 🔔 do filho sumiria da linha e do botão 🔔 BGT.
-    const paiEsp=!esp&&(x=>!!x&&(+x.views_desde||0)<200)(CTRL_IA.mov[ctrlIaPaiDe(m.cod, m.grupo)]);
-    if(esp||paiEsp){
+    // 🔔 o fato novo é conferido em TODO produto já avaliado (CEO 24/12/26), não só em quem ainda está no ⏳: quem já tinha voltado
+    // pelas 📶 +200 views não era conferido — a BGT dele mudava e ele ficava fora do botão 🔔 mudança BGT (2 produtos em 23/12).
+    // 👨‍👦 filho sem avaliação própria vale pela do pai (CEO 23/12/26): compara com o visto dele, gravado junto com o do pai.
+    const paiAv=!mv&&!!CTRL_IA.mov[ctrlIaPaiDe(m.cod, m.grupo)];
+    if(mv||paiAv){
       // ✓ de HOJE cala o gatilho (CEO 03/12/26); com o visto gravado, o mesmo motivo também não volta amanhã (CEO 09/12/26)
-      const ref=esp||mv, inf={}, g=ref&&new Date(ref.mov_em).toDateString()===new Date().toDateString()?null:ctrlIaGatilho(m, r, CTRL_IA.visto[m.cod], inf);
+      const inf={}, g=mv&&new Date(mv.mov_em).toDateString()===new Date().toDateString()?null:ctrlIaGatilho(m, r, CTRL_IA.visto[m.cod], inf);
       // 🔔 mudança BGT (CEO 21/12/26): fica no filtro até a decisão — rodar a IA tira o chip da linha, mas o parecer pendente não é avaliação
       if(g){ if(esp) delete ocultosMov[m.cod]; CTRL_IA.gatilho[m.cod]=g; if(inf.bgt) CTRL_IA.gatBgt.add(m.cod); } else if(esp) CTRL_IA.espera.add(m.cod);
     }
@@ -6942,12 +6963,12 @@ function ctrlZeroBtn(n){   // 📦 botão "ocultar estoque 0" da CTRL (CEO 02/12
   b.title=on?`LIGADO: ${k} produto(s) com estoque 0 estão fora da lista — e fora da inteligência (o botão vermelho não gasta crédito com eles). Clique para mostrar de novo.`
     :`DESLIGADO: ${k} produto(s) desta lista estão com estoque 0. Clique para tirá-los da lista — e da inteligência, que assim não gasta crédito com eles.`;
 }
-function ctrlBgtBtn(n){   // 🔔 botão "mudança BGT" da CTRL (CEO 21/12/26): só quem voltou com 🔔 porque a BGT mudou e ainda não foi reavaliado
+function ctrlBgtBtn(n){   // 🔔 botão "mudança BGT" da CTRL (CEO 21/12/26): produto já avaliado em que a BGT mudou depois e que ainda não foi reavaliado — esteja no ⏳ ou já de volta pelas 📶 +200 views (CEO 24/12/26)
   const b=document.getElementById('sgBgt'); if(!b) return;
   const on=!!st.sgBgt, k=n||0, nn=document.getElementById('sgBgtN');
   b.style.borderColor=on?'var(--crit)':''; b.style.boxShadow=on?'inset 0 0 0 1px var(--crit)':'';
   if(nn) nn.textContent=(typeof nf!=='undefined'?nf.format(k):k);
-  const oque='a BGT mudou depois da última avaliação (≥ 2%, saiu do ar, ficou sem estoque na Bringit, voltou a ter estoque ou apareceu) e ninguém avaliou de novo — fica até confirmar, alterar ou descartar o parecer, dar ✓ ou mandar preço. 👨‍👦 Se a mudança foi num filho, o pai e os irmãos vêm junto (a família conta 1)';
+  const oque='a BGT mudou depois da última avaliação (≥ 2%, saiu do ar, ficou sem estoque na Bringit, voltou a ter estoque ou apareceu) e ninguém avaliou de novo — fica até confirmar, alterar ou descartar o parecer, dar ✓ ou mandar preço. Entram também os que já tinham voltado pelas 📶 +200 views (CEO 24/12/26). 👨‍👦 Se a mudança foi num filho, o pai e os irmãos vêm junto (a família conta 1)';
   b.title=on?`LIGADO: na tela só os ${k} produto(s) em que ${oque}. Vale para todas as curvas; grupo, geração, busca e estoque 0 continuam valendo. Clique para voltar à lista normal.`
     :`${k} produto(s) em que ${oque}. Clique para deixar só eles na tela (todas as curvas).`;
 }
@@ -7019,7 +7040,7 @@ function ctrlIaRegrasCompleto(){
       <ol style="margin:4px 0 0 18px;padding:0;line-height:1.45">${linhas.map(l=>`<li>${esc(l)}</li>`).join('')}</ol>
       ${chips?`<div style="margin-top:6px;display:flex;gap:4px;flex-wrap:wrap" title="números que o motor usa — a IA lê o texto acima">${chips}</div>`:''}
       ${P.classes?`<div class="gr" style="margin-top:6px">Limites por curva ABC vs BGT: ${['A','B','C','D'].filter(c=>P.classes[c]).map(c=>`<span class="abcchip abc-${c}" style="margin-left:0">${c}</span> <b>−${(P.classes[c].abaixo*100).toFixed(0)}% … +${(P.classes[c].acima*100).toFixed(0)}%</b>`).join(' &nbsp; ')} <span title="o motor corta a proposta nesses limites; acima do teto da classe ele propõe BAIXAR, e isso só vai com o seu OK">ⓘ</span></div>`:''}
-      <div class="gr" style="margin-top:6px">Controle de "já visto" (CEO 09/12/26): produto avaliado — parecer decidido, ✓ revisado ou ação de preço — sai de 🎯 Para avaliar e vai para ⏳ Aguardando até juntar +200 views. Antes disso o MESMO motivo não o traz de volta: só um fato NOVO, que mudou depois do que estava na tela na avaliação (o banco guarda esses números a cada avaliação), com chip 🔔 — BGT mudou ≥ 2% hoje × o dia útil anterior e também × a BGT vista (ou saiu/voltou do ar), a folga cruzou 1 mês, ou a MC (s1/30d) caiu abaixo de 100% e estava acima quando foi visto. Parecer novo também não traz de volta: rodada em produto ⏳ fica debaixo dele no ⏳ Aguardando. Rodada sem decisão, em produto que não está no ⏳, fica em 🎯 Para avaliar com o parecer logo abaixo, até você confirmar, alterar ou descartar. 👨‍👦 Família (CEO 23/12/26): fato novo num filho traz o pai e os irmãos de volta juntos, com o 🔔 na linha do filho; o 📊 abre pai e filhos na mesma janela, com um salvar para todos; avaliar o pai (✓, parecer ou a janela da família) registra o visto de cada filho. 📶 As +200 views contam a família junta: as views do pai e as dos filhos desde a avaliação; quem volta por elas ganha a marca 📶 na linha e tem botão próprio para filtrar.</div>
+      <div class="gr" style="margin-top:6px">Controle de "já visto" (CEO 09/12/26): produto avaliado — parecer decidido, ✓ revisado ou ação de preço — sai de 🎯 Para avaliar e vai para ⏳ Aguardando até juntar +200 views. Antes disso o MESMO motivo não o traz de volta: só um fato NOVO, que mudou depois do que estava na tela na avaliação (o banco guarda esses números a cada avaliação), com chip 🔔 — BGT mudou ≥ 2% hoje × o dia útil anterior e também × a BGT vista (ou saiu/voltou do ar), a folga cruzou 1 mês, ou a MC (s1/30d) caiu abaixo de 100% e estava acima quando foi visto. Parecer novo também não traz de volta: rodada em produto ⏳ fica debaixo dele no ⏳ Aguardando. Rodada sem decisão, em produto que não está no ⏳, fica em 🎯 Para avaliar com o parecer logo abaixo, até você confirmar, alterar ou descartar. 👨‍👦 Família (CEO 23/12/26): fato novo num filho traz o pai e os irmãos de volta juntos, com o 🔔 na linha do filho; o 📊 abre pai e filhos na mesma janela, com um salvar para todos — cada um decidido por si: mexer no pai não mexe no filho (CEO 24/12/26); avaliar o pai (✓, parecer ou a janela da família) registra o visto de cada filho. 📶 As +200 views contam a família junta: as views do pai e as dos filhos desde a avaliação; quem volta por elas ganha a marca 📶 na linha e tem botão próprio para filtrar. O 🔔 é conferido em todo produto já avaliado, inclusive em quem já voltou pelas 📶 +200 views (CEO 24/12/26): esse fica com as duas marcas e entra no botão 🔔 mudança BGT.</div>
       <div class="gr" style="margin-top:6px">Piso de MC (CEO 09/12/26): 30% no site e 20% no atacado (atacado = BBDI: CF R$ 8 + CV 15% + custo). Subir o preço nunca é barrado pela margem, mesmo que ainda fique abaixo do piso. Baixar e ficar abaixo do piso não é descartado: a recomendação vem com ⚠ "PODEMOS BAIXAR, MAS vai abaixo da regra — aprova?" e só vai com o seu OK (no ✅ e nas aprovações em lote).</div></div>`;
   }
   const ed=document.getElementById('sgIaEd'); if(ed) ed.onclick=()=>ctrlIaEditaRegras(g);
@@ -7460,7 +7481,7 @@ function ctrlIaMuda(it){ const ch=ctrlIaEscolha(it), f=it.f||{}; return Math.abs
 function ctrlIaFamBloco(it){   // no parecer do PAI: o que cada filho recebe
   const fs=ctrlIaFilhosFam(it); if(!fs.length) return '';
   const n=v=>v==null?'—':rf2.format(v), p=v=>(v>0?'+':'')+(v*100).toFixed(0)+'%';
-  const DEC={confirmado:'✅ confirmado', alterado:'✏️ segue o extrato do pai', descartado:'✖ descartado'};
+  const DEC={confirmado:'✅ confirmado', alterado:'✏️ decidido na janela da família', descartado:'✖ descartado'};
   return `<br><b>👨‍👦 Filhos</b> <span class="gr">— recebem o mesmo tipo de mudança do pai${it.decisao?'':'; o Confirmar do pai leva junto'}</span>`+fs.map(x=>{
     if(x.ab) return `<br><span style="padding-left:16px">↳ <b>${esc(x.cod)}</b> <span class="gr">em teste A/B: o preço é do teste, não acompanha</span></span>`;
     if(x.fila) return `<br><span style="padding-left:16px">↳ <b>${esc(x.cod)}</b> <span class="gr">na fila…</span></span>`;
@@ -7720,7 +7741,7 @@ function ctrlIaSubTr(it){
     ok.disabled=true; if(await ctrlIaConfirma(it)){ ctrlIaLinha(it.cod); ctrlIaBarra(); } else ok.disabled=false; };
   const alt=tr.querySelector('[data-iaalt]'); if(alt) alt.onclick=async()=>{ const ch=ctrlIaEscolha(it);
     it.m._avistaSug=ch.site; if(ch.atac!=null) it.m._atacSug=ch.atac;
-    await ctrlIaDecide(it,'alterado'); await ctrlIaFamDecide(it,'alterado'); ctrlIaLinha(it.cod); ctrlIaBarra(); abreExtrato(it.cod, it.m); };   // 👨‍👦 filhos seguem o que o pai enviar no extrato
+    await ctrlIaDecide(it,'alterado'); await ctrlIaFamDecide(it,'alterado'); ctrlIaLinha(it.cod); ctrlIaBarra(); abreExtrato(it.cod, it.m); };   // 👨‍👦 abre a janela da família com o preço proposto na caixa do pai; cada filho é decidido lá, por si (CEO 24/12/26)
   const no=tr.querySelector('[data-iano]'); if(no) no.onclick=async()=>{ await ctrlIaDecide(it,'descartado'); await ctrlIaFamDecide(it,'descartado'); ctrlIaLinha(it.cod); ctrlIaBarra(); };
   tr.querySelectorAll('[data-usa]').forEach(r=>r.onchange=()=>{ it.usa=r.dataset.usa; ctrlIaLinha(it.cod); });
   return tr;
