@@ -334,7 +334,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261223-225812';
+const BUILD='20261229-083206';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -557,13 +557,19 @@ async function carregaTudo(){
       tudo('fato_vendas', {select:'cod,v60,v60_b2c,v60_ml,v60_atac,vlr60', eq:[['snapshot',st.snap]]}),
       tudo('fato_transito', {eq:[['snapshot',st.snap]]}),
       sb.from('etl_log').select('*').order('executado_em',{ascending:false}).limit(10).then(r=>r.data||[]),
-      tudo('dim_produto', {select:'cod,descricao,grupo'}),
+      tudo('dim_produto', {select:'cod,descricao,grupo,bloqueado'}),
     ]);
     st.radar = radar;
     for(const v of vendas) st.vendas[v.cod] = v;
     st.transito = transito;
     st.etl = etl;
     for(const d of dim) st.dim[d.cod] = d;
+    // 🚫 produto BLOQUEADO no Protheus (SB1 B1_MSBLQL='1' → dim_produto.bloqueado=1) não aparece nas listas do HUB (CEO 29/12/26).
+    // As visões radar e precos_markup já vêm sem eles do banco (supabase/produtos_bloqueados.sql) — CTRL, Preços, Produtos, Painel e a
+    // fila da inteligência herdam. st.blq serve às listas tiradas direto das tabelas (seletor de SKUs em Compatibilidades, Concorrência)
+    // e à marca na linha de Compras & Trânsito. O st.dim continua com TODOS: é consulta (descrição de quem já teve ação, pedido ou
+    // venda), não lista. Desbloqueou no Protheus → volta sozinho na carga do dia seguinte.
+    st.blq = new Set(dim.filter(d=>+d.bloqueado).map(d=>d.cod));
     renderSemaforo();
     navega(location.hash.replace('#','') || 'manha');
   }catch(err){
@@ -942,6 +948,9 @@ function renderCompras(){
   const totU=ts.reduce((s,t)=>s+(t.qtd_pendente||0),0);
   const pos=new Set(ts.map(t=>t.po)).size;
   const venc=ts.filter(t=>t.atrasado);
+  // 🚫 pedido de produto bloqueado no Protheus (CEO 29/12/26): a linha FICA — a mercadoria é real e está a caminho — com a marca, para
+  // alguém desbloquear o cadastro antes de a nota chegar. Nas outras telas o bloqueado não aparece.
+  const nBlq=ts.filter(t=>st.blq?.has(t.cod)).length;
   $('#conteudo').innerHTML = `
     <div class="kpis">
       <div class="kpi"><span class="lab"><span class="dot" style="background:var(--ch1)"></span>Unidades a caminho</span><span class="val">${nf.format(totU)}</span></div>
@@ -950,7 +959,7 @@ function renderCompras(){
     </div>
     <div class="toolbar">
       <label style="display:flex;align-items:center;gap:7px;font-size:13px;color:var(--ink2)"><input type="checkbox" id="soVenc" style="width:auto"> só vencidos</label>
-      <span class="count">${nf.format(ts.length)} linhas · snapshot ${st.snap.split('-').reverse().join('/')}</span>
+      <span class="count">${nf.format(ts.length)} linhas · snapshot ${st.snap.split('-').reverse().join('/')}${nBlq?` · <b style="color:var(--crit)">${nf.format(nBlq)} de produto bloqueado no Protheus</b>`:''}</span>
     </div>
     <div class="tablecard"><div class="tscroll"><table>
       <thead><tr><th>PO</th><th>Produto</th><th>Fornecedor</th><th>Qtd pendente</th><th>Chegada prevista</th><th>Status</th></tr></thead>
@@ -959,7 +968,7 @@ function renderCompras(){
     $('#tRows').innerHTML = ts.filter(t=>!soV||t.atrasado).map(t=>{
       const d=st.dim[t.cod]||{};
       return `<tr><td style="text-align:left"><b>${esc(t.po)}</b></td>
-        <td style="text-align:left"><span class="cod">${esc(t.cod)}</span><br><span class="gr">${esc((d.descricao||'').slice(0,50))}</span></td>
+        <td style="text-align:left"><span class="cod">${esc(t.cod)}</span>${st.blq?.has(t.cod)?` <span class="chip" data-blq style="color:var(--crit);border-color:var(--crit)" title="este produto está bloqueado no cadastro do Protheus (SB1 · Blq. de Tela = Sim). O pedido continua aqui porque a mercadoria está a caminho; nas outras telas do HUB ele não aparece. Desbloqueie no Protheus antes de a nota chegar.">🚫 bloqueado no Protheus</span>`:''}<br><span class="gr">${esc((d.descricao||'').slice(0,50))}</span></td>
         <td>${esc(t.fornecedor||'—')}</td><td>${nf.format(t.qtd_pendente)}</td><td>${d8(t.chegada_prevista)}</td>
         <td>${t.atrasado?'<span class="pill p-rupt"><i></i>Vencido</span>':'<span class="pill p-ok"><i></i>No prazo</span>'}</td></tr>`;
     }).join('');
@@ -3550,7 +3559,7 @@ async function renderConcorrencia(){
           if(de&&para&&Math.abs(de-para)>0.009) mud.push({data:l[i].data, cod, canal, de, para, pct:(para/de-1)*100});
         } }
     const corte=(()=>{const d=new Date(); d.setDate(d.getDate()-7); return d.toLocaleDateString('sv-SE');})();
-    let lista=mud.filter(m=>m.data>=corte);
+    let lista=mud.filter(m=>m.data>=corte&&!st.blq?.has(m.cod));   // 🚫 bloqueado no Protheus fica fora (CEO 29/12/26): a BGT mexer num produto que não vendemos mais não é alteração a tratar
     // filtros
     const grupos=[...new Set(lista.map(m=>D[m.cod]?.grupo||'—'))].sort();
     if(st.ccG) lista=lista.filter(m=>(D[m.cod]?.grupo||'—')===st.ccG);
@@ -4779,7 +4788,7 @@ async function renderRevisoes(){
       <tbody>${lista.slice(0,200).map(a=>{const m=MB[a.cod];return `<tr>
         <td style="${tdc}white-space:nowrap">${dh(a.criado_em)}</td>
         <td style="${tdc}">${quem(a.aprovado_por)}</td>
-        <td style="${tdc}"><span class="cod" data-rvx="${esc(a.cod)}" data-rvid="${a.id}" style="cursor:pointer;border-bottom:1px dotted var(--muted)">${esc(a.cod)}</span><br><span class="gr">${esc((m?.descricao||'').slice(0,32))}</span></td>
+        <td style="${tdc}"><span class="cod" data-rvx="${esc(a.cod)}" data-rvid="${a.id}" style="cursor:pointer;border-bottom:1px dotted var(--muted)">${esc(a.cod)}</span><br><span class="gr">${esc((m?.descricao||st.dim[a.cod]?.descricao||'').slice(0,32))}</span></td>
         <td style="${tdc}">${mud(a)}</td>
         <td style="${tdc};max-width:260px">${a.justificativa?`“${esc(a.justificativa)}”`:'<span class="gr">—</span>'}</td>
         <td style="${tdc};max-width:280px">${resultado(a)}</td>
@@ -4826,7 +4835,7 @@ async function renderAprovacoes(){
         <td style="${tdc}text-align:center"><input type="checkbox" ${cb}="${a.id}" ${sel.has(a.id)?'checked':''} style="width:16px;height:16px"></td>
         <td style="${tdc}white-space:nowrap">${dh(a.criado_em)}</td>
         <td style="${tdc}">${quem(a.aprovado_por)}${tipo==='t'&&destinoT(a)==='executar'?`<br><span style="font-size:10.5px;color:var(--ser);font-weight:700" title="exceção: aprovado aqui vai DIRETO pro ERP, sem revisão final">→ direto ERP</span>`:''}${tipo==='f'&&a.rev1_por?`<br><span class="gr" style="font-size:10.5px" title="passou pela 1ª revisão em ${a.rev1_em?new Date(a.rev1_em).toLocaleString('pt-BR'):'—'}">✔ 1ª: ${quem(a.rev1_por)}</span>`:''}</td>
-        <td style="${tdc}"><span class="cod" data-apx="${esc(a.cod)}" data-apiid="${a.id}" title="abrir extrato completo com a sugestão do analista como ele viu" style="cursor:pointer;border-bottom:1px dotted var(--muted)">${esc(a.cod)}</span><br><span class="gr">${esc((m?.descricao||'').slice(0,34))}${m?.grupo?' · '+esc(m.grupo):''}</span></td>
+        <td style="${tdc}"><span class="cod" data-apx="${esc(a.cod)}" data-apiid="${a.id}" title="abrir extrato completo com a sugestão do analista como ele viu" style="cursor:pointer;border-bottom:1px dotted var(--muted)">${esc(a.cod)}</span><br><span class="gr">${esc((m?.descricao||st.dim[a.cod]?.descricao||'').slice(0,34))}${(m?.grupo||st.dim[a.cod]?.grupo)?' · '+esc(m?.grupo||st.dim[a.cod].grupo):''}</span></td>
         <td style="${tdc}">${mud(a)}</td>
         <td style="${tdc};max-width:300px">${a.justificativa?`“${esc(a.justificativa)}”`:'<span class="gr">sem justificativa (fluxo antigo)</span>'}</td>
         <td style="${tdc}"><span class="gr">${esc(a.diagnostico||'—')}</span></td>
@@ -5990,17 +5999,18 @@ function abreNovasCompat(cod){
 async function renderSkus(){
   const compat = st.skModo==='compat';
   const grupos={};
-  if(compat) Object.values(st.dim).forEach(d=>{const g=d.grupo||'—'; grupos[g]=(grupos[g]||0)+1;});
+  // 🚫 bloqueado no Protheus fica fora do seletor (CEO 29/12/26); digitar o código inteiro e dar Enter ainda abre — consulta, não lista
+  if(compat) Object.values(st.dim).filter(d=>!+d.bloqueado).forEach(d=>{const g=d.grupo||'—'; grupos[g]=(grupos[g]||0)+1;});
   else st.radar.forEach(r=>{const g=r.grupo||'—'; grupos[g]=(grupos[g]||0)+1;});
   const cods = compat
-    ? Object.keys(st.dim).filter(c=>!st.skGrupo||(st.dim[c]?.grupo||'—')===st.skGrupo).sort()
+    ? Object.keys(st.dim).filter(c=>!st.blq?.has(c)&&(!st.skGrupo||(st.dim[c]?.grupo||'—')===st.skGrupo)).sort()
     : [...new Set(st.radar.filter(r=>!st.skGrupo||(r.grupo||'—')===st.skGrupo).map(r=>r.cod))].sort();
-  const btnC=`<button class="kpi" id="skBtnCompat" title="${compat?'voltar aos acessos GA4 por SKU (mês a mês)':'ver TODAS as compatibilidades do produto (SZ0 espelhada) — o seletor passa a usar o cadastro completo (SB1), mesmo sem venda ou tráfego'}" style="padding:7px 16px;color:var(--good);${compat?'border-color:var(--good);box-shadow:inset 0 0 0 1px var(--good);font-weight:700':''}"><span style="color:var(--good)">●</span> 🧷 Compatibilidades</button>`;
+  const btnC=`<button class="kpi" id="skBtnCompat" title="${compat?'voltar aos acessos GA4 por SKU (mês a mês)':'ver TODAS as compatibilidades do produto (SZ0 espelhada) — o seletor passa a usar o cadastro do Protheus (SB1, sem os bloqueados), mesmo sem venda ou tráfego'}" style="padding:7px 16px;color:var(--good);${compat?'border-color:var(--good);box-shadow:inset 0 0 0 1px var(--good);font-weight:700':''}"><span style="color:var(--good)">●</span> 🧷 Compatibilidades</button>`;
   $('#conteudo').innerHTML=`
     <div class="toolbar">
       <select id="skGrupo"><option value="">Todos os grupos</option>${Object.keys(grupos).sort((a,b)=>grupos[b]-grupos[a]).map(g=>`<option ${st.skGrupo===g?'selected':''} value="${esc(g)}">${esc(g)} (${grupos[g]})</option>`).join('')}</select>
       <span style="position:relative;display:inline-block">
-        <input id="skCod" placeholder="${compat?'Produto (cadastro completo SB1)…':'Digite ou escolha o produto…'}" value="${esc(st.skCod||'')}" autocomplete="off" style="min-width:240px">
+        <input id="skCod" placeholder="${compat?'Produto (cadastro SB1, sem bloqueados)…':'Digite ou escolha o produto…'}" value="${esc(st.skCod||'')}" autocomplete="off" style="min-width:240px">
         <div id="skDrop" style="display:none;position:absolute;top:calc(100% + 4px);left:0;min-width:320px;max-height:340px;overflow-y:auto;background:var(--surface);border:1px solid var(--hair);border-radius:10px;box-shadow:var(--shadow);z-index:60"></div>
       </span>
       <span class="count">${compat?'compatibilidades da SZ0 (Protheus, espelho diário) · independe de venda/tráfego':'GA4 · site bbbaterias · cada SKU VTEX tem seu próprio link e conversão'}</span>
@@ -6049,7 +6059,7 @@ async function renderSkus(){
     if(e.key==='Escape'){ drop.style.display='none'; return; }
     if(e.key==='Enter'){ e.preventDefault();
       const f=inp.value.trim().toUpperCase(); if(!f) return;
-      st.skCod=cods.includes(f)?f:(cods.find(c=>c.includes(f))||f);
+      st.skCod=cods.includes(f)?f:((compat&&st.dim[f])?f:(cods.find(c=>c.includes(f))||f));   // código exato do cadastro abre ele mesmo, até bloqueado (fora do seletor desde 29/12/26) — não o primeiro ativo de nome parecido
       st.skFocus=false; drop.style.display='none';
       location.hash='skus/'+encodeURIComponent(st.skCod); renderSkus(); return; }
     if(e.key!=='ArrowDown'&&e.key!=='ArrowUp') return;
