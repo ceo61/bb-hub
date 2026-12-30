@@ -256,6 +256,7 @@ tr.emcurso td{opacity:.55}
     <a href="#equipe" data-pg="equipe">👥 Responsáveis</a>
     <div class="navsec">Gestão</div>
     <a href="#sugestoes" data-pg="sugestoes">🎛️ CTRL ONLINE</a>
+    <a href="#ctrl2" id="navCtrl2" class="hide" title="piloto — três quadrados por produto (atacado · varejo · ML) e inteligência própria que aprende">🧪 CTRL V2</a>
     <a href="#pressao" data-pg="pressao">🚀 Pressão Ads</a>
     <a href="#aprovacoes" data-pg="aprovacoes">🔍 Aprovações</a>
     <a href="#revisoes" data-pg="revisoes">📮 Revisões</a>
@@ -334,7 +335,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261229-083206';
+const BUILD='20261230-164232';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -654,6 +655,7 @@ function navega(pg){
   else if(pg==='quadrantes') renderQuadrantes();
   else if(pg==='pressao') renderPressao();
   else if(pg==='config') renderConfig();
+  else if(pg==='ctrl2') renderCtrl2();   // 🧪 CTRL V2 (bloco próprio no fim do arquivo — app/ctrl2.js)
   else renderEmBreve(pg);
 }
 addEventListener('hashchange', ()=>navega(location.hash.replace('#','')));
@@ -8477,6 +8479,561 @@ async function renderConfig(){
   $('#cfgSair').onclick=()=>$('#btnSair').click();
 }
 window.st=st; // gancho de depuração/simulação (módulo esconde o escopo; leitura via console/DevTools)
+/* ---------- 🧪 CTRL V2 (CEO 29/12/26) — "como se fosse outro programa" ----------
+   Pedido: "cada produto pode abrir um quadrado separado de análise, para atacado, varejo e ML, e nesse quadrado a gente pode aceitar
+   ou negar separadamente, ou escrever alguma impressão ou colocar o preço correto e então salvar. E quero que você vá aprendendo com
+   cada situação nova. Toda alteração na V1 e na V2 compartilha a anotação do que foi avaliado, a exportação para o site, o que falta
+   analisar. A consulta da inteligência de escolha de preço é totalmente separada. Se alguém gravar o produto na V2, ele desaparece
+   da lista da V1 — não fica nas 2 listas." · Respostas dele: quadrado não mexido = conferido; todos os grupos; no começo só ele usa.
+
+   COMPARTILHADO COM A V1 (este bloco só CHAMA, não muda): a fila 🎯 é a MESMA conta da CTRL ONLINE (c2Fila repete os passos do
+   renderSugestoes com as mesmas funções: carregaMarkup, montaSugestoes, ctrlIaFunil, ctrlIaPaiNaTela) sobre os mesmos registros
+   (acoes_preco, revisao_pendente, ctrl_visto). Salvar grava em acoes_preco pela função ctrl2_salva (banco): uma ação POR CANAL que
+   mudou, ou um "revisado" quando nada mudou — o gatilho da V1 marca o "já avaliado" e o produto sai das duas listas.
+
+   SÓ DA V2: esta tela, a edge function ctrl2-ia (opinião por canal), ctrl2_opinioes (o que ela viu e sugeriu) e ctrl2_casos (o caderno:
+   o que ela sugeriu, o que a pessoa fez e por quê — lido por ela antes de cada sugestão nova). Nada da inteligência da V1 entra aqui:
+   nem diagnostico, nem ctrl_ia_regras, nem os pareceres (ctrl_ia_runs). As contas de margem e piso são as da casa, repetidas abaixo.
+   Arquivo-fonte: app/ctrl2.js → entra no index.html pelo app/splice_ctrl2.py (entre os marcadores 🧪 CTRL V2 … fim da CTRL V2). */
+TITULOS.ctrl2='CTRL V2 — três quadrados por produto: atacado · varejo · ML (piloto)';
+const C2={pode:null, fila:null, grp:{}, q:'', g:'', cl:null, zero:true, bgt:false, v200:false, shown:120, ordem:[], sess:null};
+const C2_PISO={varejo:.30, atacado:.20};   // piso de margem: regra fixa da casa — não se aprende
+const C2_CANAIS=[['atacado','ATACADO','tabela 001 · distribuidores e assistências','var(--ch4)'],['varejo','VAREJO','site · preço à vista no PIX','var(--ch1)'],['ml','MERCADO LIVRE','tabela 401 · comissão 16% + R$ 20 de frete','var(--ch3)']];
+const C2_ROT={atacado:'atacado', varejo:'varejo', ml:'ML'};
+const C2_IMP={   // impressões prontas (um clique) — o motivo de cada negativa é o que mais ensina
+  atacado:['margem primeiro','distribuidor não paga isso','segue a BGT de atacado','estoque sobrando','vai faltar','está girando bem, não mexo'],
+  varejo:['margem primeiro','segue a BGT','subida pequena derruba a tarja','estoque sobrando','vai faltar','converte bem, não mexo','esperar mais dados'],
+  ml:['margem primeiro','o ML aguenta mais','no ML tem que ser mais barato','estoque sobrando','vai faltar','sem dado para mexer']};
+// margem de contribuição pela conta da casa (a mesma da V1): site (0,85x − 1,3c − 15)/x · atacado BBDI (0,85x − c − 8)/x · ML (0,70x − 1,3c − 15)/x
+const c2Mc={varejo:(x,c)=>(0.85*x-1.3*c-15)/x, atacado:(x,c)=>(0.85*x-c-8)/x, ml:(x,c)=>(0.70*x-1.3*c-15)/x};
+function c2PrecoPiso(canal, c){   // menor preço que respeita o piso do canal (site em ,90 para cima, pulando x00–x02,90; atacado em real inteiro)
+  if(!(c>0)) return null;
+  if(canal==='varejo'){ let v=Math.ceil((1.3*c+15)/(0.85-C2_PISO.varejo)-0.9-1e-9)+0.9; if(v>=100&&Math.floor(v)%100<=2) v=Math.floor(v/100)*100+3.9; return +v.toFixed(2); }
+  if(canal==='atacado') return Math.ceil((c+8)/(0.85-C2_PISO.atacado)-1e-9);
+  return null; }
+const c2n=v=>v==null||!isFinite(v)?'—':rf2.format(v);
+const c2i=v=>v==null||!isFinite(v)?'—':nf.format(Math.round(v));
+const c2pp=(v,c=1)=>v==null||!isFinite(v)?'—':(+v).toFixed(c).replace('.',',')+'%';            // v já em pontos percentuais
+const c2ps=(v,c=1)=>v==null||!isFinite(v)?'—':(v>0?'+':'')+(+v).toFixed(c).replace('.',',')+'%';   // com sinal
+const c2r1=v=>v==null||!isFinite(v)?null:Math.round(v*10)/10;
+const c2r2=v=>v==null||!isFinite(v)?null:Math.round(v*100)/100;
+const c2sid=c=>'c2s_'+String(c).replace(/[^A-Za-z0-9]/g,'_');
+
+function c2Css(){
+  if(document.getElementById('c2Css')) return;
+  const s=document.createElement('style'); s.id='c2Css';
+  s.textContent=`
+  .c2ov{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:118;display:flex;align-items:flex-start;justify-content:center;padding:3vh 14px 0;overflow-y:auto}
+  .c2card{background:var(--page);border:1px solid var(--hair);border-radius:14px;box-shadow:var(--shadow);padding:16px 18px 0;width:min(1500px,100%)}
+  .c2sec{background:var(--surface);border:1px solid var(--hair);border-left:4px solid var(--accent);border-radius:12px;padding:12px 14px 14px;margin:12px 0 0;scroll-margin-top:10px}
+  .c2sec.filho{border-left-color:var(--lar)}
+  .c2grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:10px}
+  @media (max-width:1080px){.c2grid{grid-template-columns:1fr}}
+  .c2box{border:1px solid var(--hair);border-top:4px solid var(--c2cor);border-radius:12px;background:var(--surface);padding:11px 13px 12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+  .c2box.sem{opacity:.55}
+  .c2box h4{margin:0;font-size:12px;letter-spacing:.09em;color:var(--c2cor);display:flex;align-items:baseline;gap:8px}
+  .c2box h4 small{font-weight:400;letter-spacing:0;color:var(--muted);font-size:11px}
+  .c2preco{font-size:23px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1}
+  .c2kv{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:12.5px;margin:0}
+  .c2kv dt{color:var(--muted)} .c2kv dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+  .c2bars{display:flex;align-items:flex-end;gap:2px;height:30px}
+  .c2bars i{flex:1;background:var(--c2cor);opacity:.6;border-radius:2px 2px 0 0;min-height:1px}
+  .c2bars i.cur{opacity:.25}
+  .c2sug{border:1px dashed var(--hair);border-radius:10px;padding:9px 10px;background:var(--surface2);font-size:12.5px;line-height:1.45}
+  .c2sug .v{font-weight:800;font-size:13.5px}
+  .c2act{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  .c2btn{border:1px solid var(--hair);border-radius:9px;padding:6px 12px;font-weight:700;font-size:12.5px;background:var(--surface);color:var(--ink)}
+  .c2btn:disabled{opacity:.45;cursor:default}
+  .c2btn.on-ok{background:var(--good);border-color:var(--good);color:#fff}
+  .c2btn.on-no{background:var(--crit);border-color:var(--crit);color:#fff}
+  .c2box input.c2in{width:112px;font-weight:700;font-variant-numeric:tabular-nums}
+  .c2box input.c2in.meu{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+  .c2box textarea{width:100%;min-height:36px;resize:vertical;font:inherit;font-size:12.5px;border:1px solid var(--hair);border-radius:8px;padding:6px 8px;background:var(--surface);color:var(--ink)}
+  .c2chips{display:flex;gap:4px;flex-wrap:wrap}
+  .c2chips span{font-size:10.5px;border:1px solid var(--hair);border-radius:99px;padding:2px 8px;cursor:pointer;color:var(--ink2);user-select:none}
+  .c2chips span:hover{border-color:var(--accent);color:var(--accent)}
+  .c2vai{font-size:12px;font-weight:700;min-height:1.3em}
+  .c2barra{position:sticky;bottom:0;z-index:6;margin:14px -18px 0;padding:10px 18px 12px;background:var(--surface);border-top:2px solid var(--accent);border-radius:0 0 14px 14px;box-shadow:0 -8px 18px rgba(12,14,18,.10)}
+  .c2t td,.c2t th{padding:7px 9px;vertical-align:top} .c2t tbody tr{cursor:pointer} .c2t tbody tr:hover{background:var(--accent-soft)}
+  .c2t td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}`;
+  document.head.appendChild(s);
+}
+
+function c2Esc(){   // Esc fecha a janela da V2 (com a pergunta, se houver algo marcado) — desde que não haja uma janela da V1 por cima
+  if(window._c2Esc) return; window._c2Esc=1;
+  document.addEventListener('keydown',e=>{ if(e.key!=='Escape'||document.getElementById('mcModal')||document.getElementById('lkModal')) return; const o=document.getElementById('c2Modal'); if(o?._fecha){ e.preventDefault(); o._fecha(); } }); }
+/* --- quem usa (piloto: tabela ctrl2_acesso) — o item do menu só aparece para quem está nela --- */
+async function c2Acesso(){
+  try{ const {data:{user}}=await sb.auth.getUser(); const em=(user?.email||'').toLowerCase();
+    if(!em) C2.pode=false; else { const {data}=await sb.from('ctrl2_acesso').select('email').eq('email',em).maybeSingle(); C2.pode=!!data; } }
+  catch(e){ C2.pode=false; }
+  document.getElementById('navCtrl2')?.classList.toggle('hide', !C2.pode);
+  return C2.pode;
+}
+sb.auth.onAuthStateChange((_ev, sess)=>{ if(sess&&C2.pode===null) setTimeout(()=>{ c2Acesso(); }, 0); });
+
+/* --- a fila: a MESMA conta da 🎯 Para avaliar da V1 (renderSugestoes), passo a passo, com as mesmas funções --- */
+async function c2Fila(){
+  st.abInfo={}; ((await sb.from('testes_ab').select('cod,modo,criado_em').eq('status','ativo')).data||[]).forEach(t=>st.abInfo[t.cod]=t);
+  st.abCods=new Set(Object.keys(st.abInfo));
+  await carregaMarkup();
+  if(!st.bfBase){ st.bfBase={}; try{ (await tudo('bf_baseline',{eq:[]})).forEach(b=>st.bfBase[b.cod]=b); }catch(e){} }
+  const {data:pend}=await sb.from('acoes_preco').select('id,cod,status').in('status',['triagem','aprovado','executar','erro']);
+  const pendSet=new Set((pend||[]).map(a=>a.cod));
+  const revp=await tudo('revisao_pendente',{select:'cod,mov_em,views_desde,views_familia',eq:[]});
+  const ocultosMov={}; (revp||[]).forEach(r=>{ if(ctrlIaViews(r)<200) ocultosMov[r.cod]=r; });
+  if(!st.mcAll){ st.mcAll={}; (await tudo('fato_mc',{select:'cod,un,mc30,mc365,sem1',eq:[]})).forEach(r=>st.mcAll[r.cod+'|'+r.un]=r); }
+  for(const m of st.markup){ let s1=null,d30=null; for(const un of ['001','002','005']){ const r=st.mcAll[m.cod+'|'+un]; if(r){ s1=(s1||0)+(+r.sem1||0); d30=(d30||0)+(+r.mc30||0); } } m._lucroS1=s1; m._lucro30=d30; }
+  if(!st.adsJan){ st.adsJan={}; try{ (await tudo('fato_ads_janelas',{eq:[]})).forEach(r=>st.adsJan[r.cod]=r); }catch(e){} }
+  ctrlIaCcCarrega(await tudo('concorrencia_atual',{select:'cod,data,cc_avista,cc_b2b,cc_saldo,sem_estoque_desde',eq:[]}));
+  await carregaFamilia();
+  await ctrlIaCarrega();
+  const {out}=montaSugestoes();
+  ctrlIaFunil(ocultosMov, out, revp, pendSet);
+  const lista=out.filter(m=>!pendSet.has(m.cod)&&!ocultosMov[m.cod]);
+  const outMap={}; out.forEach(x=>outMap[x.cod]=x);
+  return {out, outMap, lista, pendSet, ocultosMov};
+}
+// as linhas da tela: os filtros da V2 + a regra da família da V1 (o filho nunca aparece sozinho: entra o pai, e os filhos vêm na janela)
+function c2Linhas(F, o={}){
+  const f={q:C2.q, g:C2.g, cl:C2.cl, zero:C2.zero, bgt:C2.bgt, v200:C2.v200, ...o};
+  const nq=(f.q||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+  const rows=F.lista.filter(m=>{
+    if(st.abCods.has(m.cod)) return false;                         // em teste A/B = preço travado, fora da mesa de trabalho (como na V1)
+    if(f.cl&&(m._classe||'E')!==f.cl) return false;
+    if(f.g&&(m.grupo||'—')!==f.g) return false;
+    if(nq&&!(m.cod+' '+(m.descricao||'')).toUpperCase().replace(/[^A-Z0-9]/g,'').includes(nq)) return false;
+    if(f.zero&&!((m._saldo||0)>0)) return false;
+    if(f.bgt&&!CTRL_IA.gatBgt.has(m.cod)) return false;
+    if(f.v200&&!CTRL_IA.v200.has(m.cod)) return false;
+    return true; }).sort((a,b)=>(b._giro||0)-(a._giro||0));
+  const presentes=new Set(rows.map(r=>r.cod)), usado=new Set(), disp=[];
+  for(const m of rows){ if((st.famFilho[m.cod]||[]).some(p=>presentes.has(p))) continue;
+    const pz=ctrlIaPaiNaTela(m, F.outMap, F.lista); if(pz===false) continue;
+    const top=pz||m; if(usado.has(top.cod)) continue; usado.add(top.cod); disp.push(top); }
+  return disp;
+}
+const c2Filhos=cod=>(st.famPai?.[cod]||[]).filter(c=>c!==cod&&C2.fila?.outMap[c]);
+
+async function renderCtrl2(){
+  c2Css();
+  document.getElementById('navCtrl2')?.classList.add('ativo');
+  const C=$('#conteudo');
+  if(!C2.pode) await c2Acesso();   // confere de novo ao entrar (a 1ª consulta pode ter falhado, ou o acesso foi liberado depois)
+  if(!C2.pode){ C.innerHTML='<div class="embreve"><div class="big">🧪</div><h2>CTRL V2 em piloto</h2><p>Por enquanto só o CEO usa esta tela. A CTRL ONLINE continua valendo para todo o time — e o que for avaliado aqui sai da lista de lá.</p></div>'; return; }
+  C.innerHTML='<div class="carregando">Montando a fila da V2 — a mesma da CTRL ONLINE…</div>';
+  let F; try{ F=C2.fila=await c2Fila(); }catch(e){ console.error(e); C.innerHTML='<div class="carregando">Não consegui montar a fila: '+esc(e.message||e)+'<br><br><button class="btn" onclick="location.reload()">Tentar de novo</button></div>'; return; }
+  if(st.pg!=='ctrl2') return;
+  const grupos=[...new Set(F.lista.map(m=>m.grupo||'—'))].sort();
+  C.innerHTML=`
+    <p style="margin:0 0 10px;color:var(--muted);font-size:12.5px;max-width:1100px">Cada produto abre <b>três quadrados</b> — atacado, varejo e ML — e cada um é decidido por si: <b>aceitar</b> a sugestão, <b>negar</b>, pôr o <b>preço certo</b> e escrever a sua <b>impressão</b>. Quadrado que você não mexer fica como "conferido". A fila é a mesma da CTRL ONLINE: o que for salvo aqui sai de lá, e o contrário também. A inteligência daqui é só desta tela e lê o caderno das suas decisões antes de cada sugestão.</p>
+    <div id="c2Hoje"></div>
+    <div class="toolbar">
+      <input type="search" id="c2Q" placeholder="Buscar ref ou descrição…" value="${esc(C2.q)}">
+      <select id="c2G"><option value="">Todos os grupos</option>${grupos.map(g=>`<option ${C2.g===g?'selected':''} value="${esc(g)}">${esc(g)}</option>`).join('')}</select>
+      ${['A','B','C','D','E'].map(c=>`<button class="kpi" data-c2cl="${c}" ${c==='E'?'title="E = sem venda nos últimos 12 meses" ':''}style="padding:7px 12px"><span class="abcchip abc-${c}" style="margin-left:0">${c}</span> <span data-c2cln="${c}">…</span></button>`).join('')}
+      <button class="kpi" id="c2Zero" style="padding:7px 12px" title="tira da lista quem está com estoque 0 (a inteligência não gasta crédito com eles)">📦 ocultar estoque 0</button>
+      <button class="kpi" id="c2Bgt" style="padding:7px 12px" title="só os já avaliados em que a BGT mudou depois">🔔 mudança BGT (<span id="c2BgtN">…</span>)</button>
+      <button class="kpi" id="c2V200" style="padding:7px 12px" title="só os que voltaram porque a família juntou +200 views desde a última avaliação">📶 +200 views (<span id="c2V200N">…</span>)</button>
+      <button class="kpi" id="c2Cad" style="padding:7px 12px" title="tudo o que já foi decidido na V2: o que a inteligência sugeriu, o que você fez e a sua impressão">📓 caderno</button>
+      <span class="count" id="c2Count"></span>
+    </div>
+    <div class="tablecard"><div class="tscroll"><table class="c2t" style="width:100%;font-size:12.5px">
+      <thead><tr><th style="text-align:left">Produto</th><th>Grupo</th><th>Estoque</th><th>Giro/mês</th>
+        <th style="color:var(--ch4)" title="preço de tabela 001 · margem pela conta da casa (piso 20%)">Atacado</th>
+        <th style="color:var(--ch1)" title="à vista no PIX · distância para a BGT · margem (piso 30%)">Varejo</th>
+        <th style="color:var(--ch3)" title="preço no Mercado Livre · margem com a comissão">ML</th></tr></thead>
+      <tbody id="c2Rows"></tbody></table></div></div>
+    <div id="c2Mais" style="text-align:center;margin:10px 0"></div>`;
+  let tq=null;
+  $('#c2Q').oninput=e=>{ C2.q=e.target.value; C2.shown=120; clearTimeout(tq); tq=setTimeout(c2Desenha, 250); };
+  $('#c2G').onchange=e=>{ C2.g=e.target.value; C2.shown=120; c2Desenha(); };
+  document.querySelectorAll('[data-c2cl]').forEach(b=>b.onclick=()=>{ C2.cl=C2.cl===b.dataset.c2cl?null:b.dataset.c2cl; C2.shown=120; c2Desenha(); });
+  $('#c2Zero').onclick=()=>{ C2.zero=!C2.zero; C2.shown=120; c2Desenha(); };
+  $('#c2Bgt').onclick=()=>{ C2.bgt=!C2.bgt; if(C2.bgt) C2.v200=false; C2.shown=120; c2Desenha(); };
+  $('#c2V200').onclick=()=>{ C2.v200=!C2.v200; if(C2.v200) C2.bgt=false; C2.shown=120; c2Desenha(); };
+  $('#c2Cad').onclick=()=>c2Caderno();
+  c2Desenha(); c2Hoje();
+}
+function c2Desenha(){
+  const F=C2.fila, tb=document.getElementById('c2Rows'); if(!F||!tb) return;
+  const disp=c2Linhas(F); C2.ordem=disp.map(m=>m.cod);
+  const liga=(el,on,cor)=>{ if(el){ el.style.borderColor=on?cor:''; el.style.boxShadow=on?'inset 0 0 0 1px '+cor:''; } };
+  document.querySelectorAll('[data-c2cl]').forEach(b=>liga(b, C2.cl===b.dataset.c2cl, 'var(--accent)'));
+  document.querySelectorAll('[data-c2cln]').forEach(el=>el.textContent=nf.format(c2Linhas(F,{cl:el.dataset.c2cln}).length));
+  liga($('#c2Zero'), C2.zero, 'var(--crit)'); liga($('#c2Bgt'), C2.bgt, 'var(--crit)'); liga($('#c2V200'), C2.v200, 'var(--accent)');
+  $('#c2BgtN').textContent=nf.format(c2Linhas(F,{bgt:true, v200:false, cl:null}).length);
+  $('#c2V200N').textContent=nf.format(c2Linhas(F,{bgt:false, v200:true, cl:null}).length);
+  $('#c2Count').textContent=nf.format(disp.length)+' para avaliar'+(disp.length>C2.shown?' · exibindo '+nf.format(C2.shown):'');
+  const cor=(v,piso)=>v==null?'':v<piso-0.0005?'color:var(--crit);font-weight:700':'';
+  tb.innerHTML=disp.slice(0,C2.shown).map(m=>{ const c=+m.custo||0, cc=st.ccMap?.[m.cod], nf2=c2Filhos(m.cod).length;
+    const mA=m.p_atacado>0&&c>0?c2Mc.atacado(+m.p_atacado,c):null, mS=m.p_site>0&&c>0?c2Mc.varejo(+m.p_site,c):null, mM=m.p_marketplace>0&&c>0?c2Mc.ml(+m.p_marketplace,c):null;
+    const gap=cc?.cc_avista&&m.p_site?(m.p_site/cc.cc_avista-1)*100:null, folga=m._giro>0?(m._saldo||0)/m._giro:null;
+    return `<tr data-c2abre="${esc(m.cod)}">
+      <td style="text-align:left"><span class="cod">${esc(m.cod)}</span><span class="abcchip abc-${m._classe||'E'}">${m._classe||'E'}</span>${nf2?` <span class="gr" title="família: o pai e ${nf2} filho(s) abrem na mesma janela">👨‍👦 ${nf2}</span>`:''}${CTRL_IA.gatilho?.[m.cod]||CTRL_IA.famGat?.[m.cod]?.length?' <span title="fato novo desde a última avaliação">🔔</span>':''}${CTRL_IA.v200?.has(m.cod)?' <span title="voltou pelas +200 views">📶</span>':''}<br><span class="gr">${esc((m.descricao||'').slice(0,58))}</span></td>
+      <td style="text-align:center"><span class="gr">${esc(m.grupo||'—')}</span></td>
+      <td class="n">${c2i(m._saldo||0)}${m._transito>0?` <span class="gr" title="a caminho (pedidos abertos)">(+${c2i(m._transito)})</span>`:''}<br><span class="gr">${folga==null?((m._saldo||0)>0?'sem giro':'—'):folga.toFixed(1).replace('.',',')+' m'}</span></td>
+      <td class="n">${m._giro?nf1.format(m._giro):'—'}</td>
+      <td class="n">${m.p_atacado>0?c2n(+m.p_atacado):'—'}<br><span class="gr" style="${cor(mA,C2_PISO.atacado)}">${mA==null?'':'margem '+c2pp(mA*100,0)}</span></td>
+      <td class="n">${c2n(+m.p_site)}<br><span class="gr">${gap==null?'sem BGT':`<span style="color:${gap>0?'var(--crit)':'var(--good)'}">${c2ps(gap,0)} BGT</span>`}${mS==null?'':` · <span style="${cor(mS,C2_PISO.varejo)}">margem ${c2pp(mS*100,0)}</span>`}</span></td>
+      <td class="n">${m.p_marketplace>0?c2n(+m.p_marketplace):'—'}<br><span class="gr">${mM==null?'':'margem '+c2pp(mM*100,0)}</span></td></tr>`; }).join('')
+    ||'<tr><td colspan="7" style="padding:26px;text-align:center;color:var(--muted)">Nada para avaliar com estes filtros.</td></tr>';
+  tb.querySelectorAll('[data-c2abre]').forEach(tr=>tr.onclick=()=>c2Abre(tr.dataset.c2abre));
+  const mais=$('#c2Mais'); if(mais){ mais.innerHTML=disp.length>C2.shown?`<button class="kpi" style="padding:7px 16px">ver mais ${nf.format(Math.min(120, disp.length-C2.shown))}</button>`:''; const b=mais.querySelector('button'); if(b) b.onclick=()=>{ C2.shown+=120; c2Desenha(); }; }
+}
+// o que já foi salvo hoje na V2 (devolutiva na própria tela)
+async function c2Hoje(){
+  const el=document.getElementById('c2Hoje'); if(!el) return;
+  const ini=new Date(); ini.setHours(0,0,0,0);
+  const {data}=await sb.from('ctrl2_casos').select('lote,cod,canal,decisao,preco_antes,preco_final,criado_em').gte('criado_em',ini.toISOString()).order('criado_em',{ascending:false}).limit(600);
+  if(!document.body.contains(el)) return;
+  const P={}; (data||[]).forEach(r=>{ (P[r.cod]=P[r.cod]||[]).push(r); });
+  const cods=Object.keys(P); if(!cods.length){ el.innerHTML=''; return; }
+  const mud=cods.filter(c=>P[c].some(r=>r.preco_final!=null&&r.preco_antes!=null&&Math.abs(r.preco_final-r.preco_antes)>0.015)).length;
+  el.innerHTML=`<div class="banner" style="background:var(--good-soft);color:var(--good);font-weight:400"><b>Hoje na V2: ${nf.format(cods.length)} produto(s) avaliados</b> · ${nf.format(mud)} com preço novo na fila de revisão · ${nf.format(cods.length-mud)} conferidos sem mudança <span class="gr" style="margin-left:6px">${esc(cods.slice(0,14).join(', '))}${cods.length>14?'…':''}</span></div>`;
+}
+
+/* --- dados de apoio da janela: venda e acessos dia a dia, preço do site (tarja), o grupo como referência, o que já foi decidido --- */
+// "hoje" dos dados = o dia da carga do HUB (st.snap), não o relógio do navegador: o CEO está em Denver e, das 20h às 24h de lá, Brasília
+// já virou o dia — as janelas de 7/28/90 dias terminam sempre na véspera da carga (o último dia fechado de venda)
+const c2Hj=()=>new Date((st.snap||new Date().toLocaleDateString('sv-SE'))+'T12:00:00');
+const c2Dia=n=>{ const d=c2Hj(); d.setDate(d.getDate()-n); return d.toLocaleDateString('sv-SE'); };
+async function c2Dados(cods, grupo){
+  const ini=c2Dia(99);
+  const [vd, cv, px, ac, cs]=await Promise.all([
+    tudo('fato_vendas_diaria',{select:'data,cod,qtd_b2c,qtd_ml,qtd_atac,qtd_atac_lotao,val_b2c,val_ml,val_atac,lucro_b2c,lucro_ml,lucro_atac',mod:q=>q.in('cod',cods).gte('data',ini)}),
+    tudo('fato_conversao',{select:'data,cod,views,compras',mod:q=>q.in('cod',cods).gte('data',ini)}),
+    tudo('fato_precos',{select:'snapshot,cod,preco_real',eq:[['codtab','002'],['filial','10']],mod:q=>q.in('cod',cods).gte('snapshot',c2Dia(36)).order('snapshot',{ascending:true})}),
+    tudo('acoes_preco',{select:'id,cod,criado_em,status,preco_atual,preco_sugerido,atac_atual,atac_sugerido,ml_atual,ml_sugerido,de_sugerido,diagnostico,justificativa,aprovado_por',mod:q=>q.in('cod',cods).neq('status','cancelado').gte('criado_em',new Date(Date.now()-120*864e5).toISOString()).order('criado_em',{ascending:false})}),
+    tudo('ctrl2_casos',{select:'id,cod,canal,criado_em,decisao,preco_antes,preco_sugerido,preco_final,impressao',mod:q=>q.in('cod',cods).order('criado_em',{ascending:false})}),
+  ]);
+  if(grupo&&!C2.grp[grupo]){
+    const [gv, gc]=await Promise.all([
+      tudo('vendas_grupo_diaria',{select:'data,qtd_b2c,qtd_ml,qtd_atac',eq:[['grupo',grupo]],mod:q=>q.gte('data',c2Dia(56))}),
+      tudo('conversao_grupo_dia',{select:'data,views',eq:[['grupo',grupo]],mod:q=>q.gte('data',c2Dia(56))}).catch(()=>[])]);
+    const s=(rows,campo,de,ate)=>rows.reduce((t,r)=>{ const d=String(r.data).slice(0,10); return d>=de&&d<=ate?t+(+r[campo]||0):t; },0);
+    const a=[c2Dia(28),c2Dia(1)], b=[c2Dia(56),c2Dia(29)], v=(x,y)=>y>0?c2r1((x/y-1)*100):null;
+    const o={grupo, janela:'últimos 28 dias × os 28 anteriores'};
+    for(const [k,campo] of [['site','qtd_b2c'],['atacado','qtd_atac'],['ml','qtd_ml']]){ const x=s(gv,campo,...a), y=s(gv,campo,...b); o[k+'_un28']=Math.round(x); o[k+'_un28_ant']=Math.round(y); o[k+'_var_pct']=v(x,y); }
+    { const x=s(gc,'views',...a), y=s(gc,'views',...b); o.views28=Math.round(x); o.views28_ant=Math.round(y); o.views_var_pct=v(x,y); }
+    C2.grp[grupo]=o;
+  }
+  const por=(rows)=>{ const o={}; cods.forEach(c=>o[c]=[]); rows.forEach(r=>{ (o[r.cod]=o[r.cod]||[]).push(r); }); return o; };
+  return {vd:por(vd), cv:por(cv), px:por(px), ac:por(ac), cs:por(cs), grp:C2.grp[grupo]||null};
+}
+// os fatos de um produto: os MESMOS números que aparecem nos quadrados, os que a inteligência lê e os que ficam guardados no caso
+function c2Fatos(m, D, topo, cods){
+  const f=ctrlIaFatos(m), c=+m.custo||0, cod=m.cod;
+  const vd=D.vd[cod]||[], cv=D.cv[cod]||[], px=D.px[cod]||[];
+  const soma=(rows,campo,de,ate)=>rows.reduce((t,r)=>{ const d=String(r.data).slice(0,10); return d>=de&&d<=ate?t+(+r[campo]||0):t; },0);
+  const J={d7:[c2Dia(7),c2Dia(1)], d28:[c2Dia(28),c2Dia(1)], ant:[c2Dia(56),c2Dia(29)], d90:[c2Dia(90),c2Dia(1)]};
+  // semanas fechadas (seg–dom), da mais antiga para a mais nova, + a semana em curso (parcial)
+  const seg=c2Hj(); seg.setDate(seg.getDate()-((seg.getDay()+6)%7));
+  const sem=[]; for(let i=12;i>=0;i--){ const a=new Date(seg); a.setDate(a.getDate()-7*i); const b=new Date(a); b.setDate(b.getDate()+6); sem.push({ini:a.toLocaleDateString('sv-SE'), fim:b.toLocaleDateString('sv-SE'), em_curso:i===0}); }
+  const serie=(qtd,lucro,comViews)=>sem.map(w=>{ const o={semana:w.ini.slice(8,10)+'/'+w.ini.slice(5,7), un:Math.round(soma(vd,qtd,w.ini,w.fim)), lucro:Math.round(soma(vd,lucro,w.ini,w.fim))};
+    if(comViews){ o.views=Math.round(soma(cv,'views',w.ini,w.fim)); o.compras=Math.round(soma(cv,'compras',w.ini,w.fim)); } if(w.em_curso) o.em_curso=true; return o; });
+  const lucro=un=>{ const r=st.mcAll?.[cod+'|'+un]; if(!r) return {lucro_s1:null, lucro_30:null, lucro_365:null, ritmo_s1_pct:null, ritmo_30_pct:null};
+    const idx=(w,d)=>r.mc365>0?c2r1((+w||0)/(r.mc365*d/365)*100):null;
+    return {lucro_s1:Math.round(+r.sem1||0), lucro_30:Math.round(+r.mc30||0), lucro_365:Math.round(+r.mc365||0), ritmo_s1_pct:idx(r.sem1,7), ritmo_30_pct:idx(r.mc30,30)}; };
+  const venda=campo=>{ const a=soma(vd,campo,...J.d28), b=soma(vd,campo,...J.ant); return {un7:Math.round(soma(vd,campo,...J.d7)), un28:Math.round(a), un28_ant:Math.round(b), un90:Math.round(soma(vd,campo,...J.d90))}; };
+  const mcp=(canal,p)=>p>0&&c>0?c2r1(c2Mc[canal](p,c)*100):null;
+  const giro=+f.giro||0, saldo=+f.estoque||0, folga=giro>0?saldo/giro:null;
+  const faixa=!(saldo>0)?'sem estoque':folga==null?'normal (sem venda na média oficial)':folga>=2?'normal':folga>=1?'atenção':'crítica';
+  const chegadas=(st.transito||[]).filter(t=>t.cod===cod&&(+t.qtd_pendente||0)>0).map(t=>({pedido:t.po, qtd:+t.qtd_pendente, data_prometida:d8(t.chegada_prevista), nota_de_entrada:(+t.qtd_recebida||0)>0?'já lançada em parte (o saldo é resíduo)':'ainda não'}));
+  // 🏷️ tarja de desconto do Google: o site subiu nas últimas 3 semanas e não voltou = sem tarja; senão, provável tarja (subida só ≥ R$ 10)
+  let tarja=null; const pS=+m.p_site||0;
+  if(pS>0){ const lim=c2Dia(21), s=px.map(r=>({d:String(r.snapshot).slice(0,10), p:+r.preco_real})).filter(x=>x.p>0);
+    const antes=s.filter(x=>x.d<=lim), dentro=s.filter(x=>x.d>lim), jan=[...(antes.length?[{d:lim, p:antes[antes.length-1].p}]:[]), ...dentro];
+    if(!jan.length||Math.abs(jan[jan.length-1].p-pS)>0.05) jan.push({d:'hoje', p:pS});
+    const menor=Math.min(...jan.map(x=>x.p)), provavel=!(pS>menor+0.05);
+    tarja={provavel, subida_minima:provavel?10:null, leitura:provavel?'o preço do site não subiu (ou subiu e voltou) nas últimas 3 semanas: provável tarja de desconto no Google':'o site subiu nas últimas 3 semanas: sem tarja a perder'}; }
+  const bgtEstado=f.bgt?'ok':f.bgt_sem_estoque?'sem estoque':f.bgt_fora_desde?'fora do ar':'sem rastreio';
+  const vS=venda('qtd_b2c'), vA=venda('qtd_atac'), vM=venda('qtd_ml');
+  const views28=Math.round(soma(cv,'views',...J.d28)), comp28=Math.round(soma(cv,'compras',...J.d28)), views28a=Math.round(soma(cv,'views',...J.ant)), comp28a=Math.round(soma(cv,'compras',...J.ant));
+  const pA=m.p_atacado!=null?+m.p_atacado:null, pM=m.p_marketplace!=null?+m.p_marketplace:null, por=+m.p_site_por||null, de=+m.p_site_de||null;
+  const papel=cods.length>1?(cod===topo?'pai':'filho'):null;
+  return {cod, descricao:m.descricao||'', grupo:m.grupo||null, curva:m._classe||'E (sem venda em 12 meses)', geracao:m.geracao||null, custo:c2r2(c)||null,
+    familia:papel?{papel, pai:topo, integrantes:cods, nota:papel==='filho'?'variação vendida DENTRO da página do pai no site':'dono da página no site; os filhos são variações vendidas na mesma página'}:null,
+    estoque:{em_maos:Math.round(saldo), a_caminho:Math.round(+f.transito||0), chegadas, media_oficial_mes:c2r1(giro), folga_meses:c2r1(folga==null?null:Math.min(folga,99)), faixa},
+    grupo_ref:D.grp||null,
+    atacado:pA>0?{preco:pA, mc_pct:mcp('atacado',pA), piso_pct:20, preco_no_piso:c2PrecoPiso('atacado',c), markup:c>0?c2r2(pA/c):null,
+      bgt_b2b:f.bgt_b2b||null, bgt_b2b_ha30:f.bgt30_b2b||null, bgt_b2b_var30_pct:f.bgt_b2b&&f.bgt30_b2b?c2r1((f.bgt_b2b/f.bgt30_b2b-1)*100):null, gap_bgt_pct:f.bgt_b2b?c2r1((pA/f.bgt_b2b-1)*100):null,
+      ...vA, lotao28:Math.round(soma(vd,'qtd_atac_lotao',...J.d28)), lotao90:Math.round(soma(vd,'qtd_atac_lotao',...J.d90)), receita28:Math.round(soma(vd,'val_atac',...J.d28)), ...lucro('001'), semanas:serie('qtd_atac','lucro_atac')}:{preco:null},
+    varejo:pS>0?{preco:pS, por, de, desconto_de_pct:de&&por?c2r1((1-por/de)*100):null, mc_pct:mcp('varejo',pS), piso_pct:30, preco_no_piso:c2PrecoPiso('varejo',c), markup:c>0?c2r2(pS/c):null,
+      bgt:f.bgt||null, bgt_data:f.bgt_data||null, bgt_estado:bgtEstado, bgt_anunciado_sem_estoque:f.bgt_sem_estoque||null, bgt_ultimo_visto:f.bgt_ultimo||null, bgt_ha30:f.bgt30||null, bgt_var30_pct:f.bgt&&f.bgt30?c2r1((f.bgt/f.bgt30-1)*100):null, gap_bgt_pct:f.bgt?c2r1((pS/f.bgt-1)*100):null,
+      views28, compras28:comp28, conv28_pct:views28>0?c2r2(comp28/views28*100):null, views28_ant:views28a, conv28_ant_pct:views28a>0?c2r2(comp28a/views28a*100):null,
+      ads30:f.ads30!=null?Math.round(f.ads30):null, roas30:f.roas30??null, ...vS, receita28:Math.round(soma(vd,'val_b2c',...J.d28)), ...lucro('002'), tarja, teste_ab:st.abCods?.has(cod)||false, semanas:serie('qtd_b2c','lucro_b2c',true)}:{preco:null},
+    ml:pM>0?{preco:pM, liquido:c2r2(pM*0.84-20), mc_pct:mcp('ml',pM), markup_liquido:c>0?c2r2((pM*0.84-20)/c):null, concorrente:'sem preço de concorrente do ML nos dados',
+      ...vM, receita28:Math.round(soma(vd,'val_ml',...J.d28)), ...lucro('005'), semanas:serie('qtd_ml','lucro_ml')}:{preco:null}};
+}
+// o que fica guardado no caso de um canal: os números do quadrado + o mínimo do produto
+function c2FatosCaso(it, k){ const F=it.f, o={...F[k]}; delete o.semanas;
+  return {...o, folga_meses:F.estoque.folga_meses, faixa_folga:F.estoque.faixa, estoque_em_maos:F.estoque.em_maos, a_caminho:F.estoque.a_caminho, custo:F.custo, curva:F.curva, geracao:F.geracao, grupo:F.grupo}; }
+
+/* --- a janela: o produto (e a família) com os três quadrados --- */
+function c2Decisao(it, k){   // → {dec, final, de?} a partir do que está no quadrado agora
+  const b=it.box[k], hoje=it.f[k].preco, s=it.op?.resposta?.[k], sug=s&&s.preco>0?+s.preco:null;
+  if(!b||!(hoje>0)||b.travado) return {dec:'mantido', final:hoje};
+  const v=+b.inp.value||0, mudou=v>0&&Math.abs(v-hoje)>0.015, igualSug=sug!=null&&v>0&&Math.abs(v-sug)<=0.015;
+  const de=k==='varejo'&&b.de?(+b.de.value||0):0, deHoje=+it.m.p_site_de||0, deMudou=de>0&&Math.abs(de-deHoje)>0.015;
+  if(!b.tocado) return {dec:'mantido', final:hoje};
+  if(mudou) return igualSug?{dec:'aceito', final:sug, de:deMudou?de:null}:{dec:'preco', final:+v.toFixed(2), de:deMudou?de:null};
+  if(deMudou) return {dec:'preco', final:hoje, de};
+  if(b.modo==='aceito'&&sug!=null&&Math.abs(sug-hoje)<=0.015) return {dec:'aceito', final:hoje};
+  if(b.modo==='negado'||(sug!=null&&Math.abs(sug-hoje)>0.015)) return {dec:'negado', final:hoje};
+  return {dec:'mantido', final:hoje};
+}
+function c2Barras(sem){ const mx=Math.max(1, ...sem.map(w=>w.un||0));
+  return `<div class="c2bars" title="unidades por semana (seg–dom), da mais antiga para a atual; a última barra, mais clara, é a semana em curso">${sem.map(w=>`<i class="${w.em_curso?'cur':''}" style="height:${Math.max(3, Math.round((w.un||0)/mx*100))}%" title="semana de ${w.semana}: ${w.un} un${w.views!=null?' · '+w.views+' views':''}${w.em_curso?' (em curso)':''}"></i>`).join('')}</div>`; }
+function c2BoxHtml(it, k, rot, sub, cor){
+  const F=it.f[k], cod=it.cod;
+  if(!(F?.preco>0)) return `<div class="c2box sem" style="--c2cor:${cor}"><h4>${rot} <small>${sub}</small></h4><div class="gr" style="font-size:12.5px">sem preço neste canal</div></div>`;
+  const tend=(a,b)=>b>0?` <span class="gr" style="color:${a>=b?'var(--good)':'var(--crit)'}">${c2ps((a/b-1)*100,0)}</span>`:'';
+  const ritmo=v=>v==null?'—':`<span style="${v>=110?'color:var(--good);font-weight:700':v>=90?'':v>=70?'color:var(--lar)':'color:var(--crit);font-weight:700'}">${c2pp(v,0)}</span>`;
+  const L=[];
+  const mcTxt=F.mc_pct==null?'—':`<b style="${F.piso_pct&&F.mc_pct<F.piso_pct-0.05?'color:var(--crit)':''}">${c2pp(F.mc_pct)}</b>${F.piso_pct?` <span class="gr">piso ${F.piso_pct}% = ${c2n(F.preco_no_piso)}</span>`:''}`;
+  if(k==='varejo'){
+    L.push(['margem', mcTxt]);
+    const b=F.bgt_estado==='ok'?`${c2n(F.bgt)} <b style="color:${F.gap_bgt_pct>0?'var(--crit)':'var(--good)'}">${c2ps(F.gap_bgt_pct)}</b>${F.bgt_var30_pct!=null&&Math.abs(F.bgt_var30_pct)>=1?` <span class="gr">BGT ${c2ps(F.bgt_var30_pct,0)} em 30d</span>`:''}`
+      :F.bgt_estado==='sem estoque'?`<span class="gr">sem estoque na Bringit (<s>${c2n(F.bgt_anunciado_sem_estoque)}</s>)</span>`:F.bgt_estado==='fora do ar'?`<span class="gr">fora do ar (último ${c2n(F.bgt_ultimo_visto)})</span>`:'<span class="gr">sem rastreio</span>';
+    L.push(['BGT à vista · nós', b]);
+    L.push(['views 28d · conversão', `${c2i(F.views28)}${tend(F.views28,F.views28_ant)} · <b>${c2pp(F.conv28_pct,2)}</b>${F.conv28_ant_pct!=null?` <span class="gr">antes ${c2pp(F.conv28_ant_pct,2)}</span>`:''}`]);
+    L.push(['Ads 30d · ROAS', `${F.ads30!=null?'R$ '+nf.format(F.ads30):'—'} · ${F.roas30!=null?String(F.roas30).replace('.',','):'—'}`]);
+    L.push(['POR · DE', `${c2n(F.por)} · ${c2n(F.de)}${F.desconto_de_pct!=null?` <span class="gr">${F.desconto_de_pct>0.05?'−'+c2pp(F.desconto_de_pct,0):'sem desconto'}</span>`:''}`]);
+  } else if(k==='atacado'){
+    L.push(['margem', mcTxt]);
+    L.push(['BGT atacado · nós', F.bgt_b2b?`${c2n(F.bgt_b2b)} <b style="color:${F.gap_bgt_pct>0?'var(--crit)':'var(--good)'}">${c2ps(F.gap_bgt_pct)}</b>${F.bgt_b2b_var30_pct!=null&&Math.abs(F.bgt_b2b_var30_pct)>=1?` <span class="gr">BGT ${c2ps(F.bgt_b2b_var30_pct,0)} em 30d</span>`:''}`:'<span class="gr">sem BGT de atacado</span>']);
+    L.push(['pedidos grandes 28d · 90d', `${c2i(F.lotao28)} · ${c2i(F.lotao90)} un`]);
+  } else {
+    L.push(['líquido da comissão', `<b>${c2n(F.liquido)}</b>`]);
+    L.push(['margem', mcTxt]);
+    L.push(['concorrente', '<span class="gr">sem preço do ML nos dados</span>']);
+  }
+  L.splice(k==='ml'?2:(k==='atacado'?2:3), 0, ['venda 7d · 28d · 90d', `${c2i(F.un7)} · <b>${c2i(F.un28)}</b>${tend(F.un28,F.un28_ant)} · ${c2i(F.un90)} un`]);
+  const rs=v=>v==null||!isFinite(v)?'—':'R$ '+nf.format(Math.round(v));
+  L.push(['lucro semana · 30d', `${rs(F.lucro_s1)} · <b>${rs(F.lucro_30)}</b>`]);
+  L.push(['ritmo do lucro semana · 30d', `${ritmo(F.ritmo_s1_pct)} · ${ritmo(F.ritmo_30_pct)}`]);
+  const ab=k==='varejo'&&F.teste_ab;
+  return `<div class="c2box" style="--c2cor:${cor}" data-c2box="${esc(cod)}|${k}">
+    <h4>${rot} <small>${sub}</small></h4>
+    <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><span class="c2preco">${c2n(F.preco)}</span><span class="gr">hoje</span></div>
+    <dl class="c2kv">${L.map(([a,b])=>`<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>
+    ${c2Barras(F.semanas||[])}
+    <div class="c2sug" data-c2sug></div>
+    ${ab?'<div class="gr" style="color:var(--warn);font-weight:600;font-size:12px">🔁 em teste A/B: o preço do site está travado até o teste acabar</div>':`
+    <div class="c2act">
+      <button class="c2btn" data-c2ok disabled title="ficar com a sugestão da inteligência">✔ aceitar</button>
+      <button class="c2btn" data-c2no title="recusar a sugestão: o preço fica como está">✖ negar</button>
+      <span style="margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:12px">preço certo <input class="c2in" type="number" step="0.01" min="0" data-c2in value="${(+F.preco).toFixed(2)}"></span>
+      ${k==='varejo'?`<span style="display:inline-flex;align-items:center;gap:6px;font-size:12px" title="preço DE (riscado na vitrine) — só mexa se precisar; em branco ou igual, fica como está">DE <input class="c2in" style="width:96px;font-weight:400" type="number" step="0.01" min="0" data-c2de value="${F.de?(+F.de).toFixed(2):''}"></span>`:''}
+    </div>
+    <textarea data-c2imp maxlength="400" placeholder="sua impressão (opcional — é o que mais me ensina)"></textarea>
+    <div class="c2chips">${C2_IMP[k].map(t=>`<span data-c2chip>${esc(t)}</span>`).join('')}</div>`}
+    <div class="c2vai" data-c2vai></div>
+  </div>`;
+}
+function c2PintaSug(S, cod, k){   // a sugestão da inteligência dentro do quadrado
+  const it=S.it[cod], el=S.ov.querySelector(`[data-c2box="${CSS.escape(cod+'|'+k)}"] [data-c2sug]`); if(!el) return;
+  const box=el.parentElement, ok=box.querySelector('[data-c2ok]'), F=it.f[k];
+  if(it.opEstado==='pedindo'){ el.innerHTML='<span class="gr">🧠 lendo o caderno e pensando neste canal…</span>'; if(ok) ok.disabled=true; return; }
+  if(it.opEstado==='erro'){ el.innerHTML=`<span style="color:var(--crit)">a inteligência não respondeu: ${esc(it.opErro||'erro')}</span> · <a href="#" data-c2re>tentar de novo</a>`; el.querySelector('[data-c2re]').onclick=ev=>{ ev.preventDefault(); c2Pede(S, cod, true); }; if(ok) ok.disabled=true; return; }
+  if(it.opEstado!=='ok'){ el.innerHTML=`<span class="gr">sem opinião pedida para este produto</span> · <a href="#" data-c2re>🧠 pedir opinião</a>`; el.querySelector('[data-c2re]').onclick=ev=>{ ev.preventDefault(); c2Pede(S, cod, false); }; if(ok) ok.disabled=true; return; }
+  const s=it.op.resposta?.[k]; if(!s||!(s.preco>0)){ el.innerHTML='<span class="gr">sem sugestão para este canal</span>'; if(ok) ok.disabled=true; return; }
+  const c=+it.m.custo||0, d=F.preco>0?(s.preco/F.preco-1)*100:null, mc=c>0?c2Mc[k](s.preco,c)*100:null;
+  const cab=s.veredito==='manter'?`<span class="v">= manter em ${c2n(F.preco)}</span>`:`<span class="v" style="color:${s.veredito==='subir'?'var(--good)':'var(--crit)'}">${s.veredito==='subir'?'▲ subir':'▼ baixar'} para ${c2n(s.preco)}</span> <span class="gr">${c2ps(d)}${mc!=null?' · margem fica '+c2pp(mc):''}</span>`;
+  const piso=k!=='ml'&&s.veredito==='baixar'&&mc!=null&&mc<C2_PISO[k]*100-0.05?` <b style="color:var(--crit)">⚠ abaixo do piso de ${C2_PISO[k]*100}%</b>`:'';
+  const conf={alta:'confiança alta', media:'confiança média', baixa:'confiança baixa'}[s.confianca]||'';
+  el.innerHTML=`${cab}${piso} <span class="gr">· ${conf}</span>
+    <div style="margin-top:4px">${esc(s.motivo||'')}</div>
+    ${s.risco?`<div class="gr" style="margin-top:3px;font-size:11.5px"><b>vigiar:</b> ${esc(s.risco)}</div>`:''}
+    ${(s.aprendi_com||[]).length?`<div class="gr" style="margin-top:3px;font-size:11.5px" title="decisões suas que pesaram nesta sugestão">📓 aprendi com: ${esc(s.aprendi_com.join(', '))}</div>`:''}`;
+  if(ok){ ok.disabled=false; ok.textContent=s.veredito==='manter'?'✔ concordo':'✔ aceitar'; }
+}
+function c2PintaVai(S, cod, k){   // o que este quadrado vai gravar, em palavras
+  const it=S.it[cod], box=S.ov.querySelector(`[data-c2box="${CSS.escape(cod+'|'+k)}"]`), el=box?.querySelector('[data-c2vai]'); if(!el) return;
+  const b=it.box[k], F=it.f[k], d=c2Decisao(it,k), c=+it.m.custo||0, s=it.op?.resposta?.[k];
+  if(b?.inp){ box.querySelector('[data-c2ok]')?.classList.toggle('on-ok', d.dec==='aceito'); box.querySelector('[data-c2no]')?.classList.toggle('on-no', d.dec==='negado'); b.inp.classList.toggle('meu', d.dec==='preco'&&Math.abs(d.final-F.preco)>0.015); }
+  const muda=Math.abs(d.final-F.preco)>0.015, mc=muda&&c>0?c2Mc[k](d.final,c)*100:null, av=[];
+  if(muda&&k!=='ml'&&d.final<F.preco&&mc!=null&&mc<C2_PISO[k]*100-0.05) av.push(`⚠ abaixo do piso de ${C2_PISO[k]*100}%`);
+  if(k==='varejo'){ const de=d.de||+it.m.p_site_de||0, por=d.final/0.95; if(de>0&&por>=de-0.005&&(muda||d.de)) av.push('⚠ sem desconto (POR ≥ DE)'); }
+  let t, cor='var(--muted)';
+  if(b?.travado) t='em teste A/B — fora do salvar';
+  else if(d.dec==='mantido') t='não mexido: fica como está (conferido)';
+  else if(d.dec==='negado') { t=`sugestão negada: fica em ${c2n(F.preco)}`; cor='var(--crit)'; }
+  else if(!muda&&!d.de) { t=`concordo: fica em ${c2n(F.preco)}`; cor='var(--good)'; }
+  else { cor=d.final>=F.preco?'var(--good)':'var(--crit)';
+    t=(d.dec==='aceito'?'sugestão aceita':'preço seu')+(muda?`: ${c2n(F.preco)} → ${c2n(d.final)} ${d.final>F.preco?'▲':'▼'} ${c2ps((d.final/F.preco-1)*100)}${mc!=null?' · margem '+c2pp(mc):''}`:'')+(d.de?` · DE → ${c2n(d.de)}`:'')+(d.dec==='preco'&&s?.preco>0&&Math.abs(s.preco-d.final)>0.015&&muda?` (eu sugeria ${c2n(s.preco)})`:''); }
+  el.innerHTML=`<span style="color:${cor}">${esc(t)}</span>${av.length?` <span style="color:var(--crit)">${esc(av.join(' · '))}</span>`:''}`;
+}
+function c2Resumo(S){   // barra de baixo: o que o salvar vai gravar
+  const el=S.ov.querySelector('#c2Res'); if(!el) return;
+  let mud=0, conf=0;
+  el.innerHTML=S.cods.map(cod=>{ const it=S.it[cod], p=[];
+    for(const [k] of C2_CANAIS){ if(!(it.f[k]?.preco>0)) continue; const d=c2Decisao(it,k), F=it.f[k];
+      if(Math.abs(d.final-F.preco)>0.015) p.push(`${C2_ROT[k]} ${c2n(F.preco)} → <b>${c2n(d.final)}</b>`); else if(d.de) p.push(`DE → <b>${c2n(d.de)}</b>`); else if(d.dec==='negado') p.push(`<span style="color:var(--crit)">${C2_ROT[k]} negado</span>`); }
+    const tem=p.some(x=>x.includes('→')); if(tem) mud++; else conf++;
+    return `<span class="chip" data-c2ir="${esc(cod)}" style="cursor:pointer;padding:4px 9px;border-color:${tem?'var(--accent)':'var(--hair)'}" title="ir para ${esc(cod)}">${cod===S.topo&&S.cods.length>1?'<b style="color:var(--accent)">PAI</b> ':cod!==S.topo?'<b style="color:var(--lar)">↳</b> ':''}<b>${esc(cod)}</b> ${p.length?p.join(' · '):'<span class="gr">conferido, sem mudança</span>'}</span>`; }).join('');
+  el.querySelectorAll('[data-c2ir]').forEach(x=>x.onclick=()=>S.ov.querySelector('#'+c2sid(x.dataset.c2ir))?.scrollIntoView({behavior:'smooth', block:'start'}));
+  const bs=S.ov.querySelector('#c2Salva'); if(bs&&!bs.dataset.ocupado) bs.textContent=mud?`✔ Salvar (${mud} com preço novo${conf?` · ${conf} conferido${conf>1?'s':''}`:''})`:(S.cods.length>1?'✔ Salvar a família como conferida':'✔ Salvar como conferido');
+}
+async function c2Pede(S, cod, forcar){   // pede a opinião da inteligência da V2 para um produto
+  const it=S.it[cod]; if(!it||it.opEstado==='pedindo') return;
+  it.opEstado='pedindo'; it.opErro=null; C2_CANAIS.forEach(([k])=>c2PintaSug(S,cod,k));
+  const lei=S.ov.querySelector(`#${c2sid(cod)} [data-c2leitura]`); if(lei) lei.innerHTML='<span class="gr">🧠 a inteligência da V2 está lendo o caderno…</span>';
+  const pai=cod!==S.topo?S.it[S.topo]?.op?.resposta:null;
+  const resumoPai=pai?{produto:S.topo, leitura:pai.leitura, ...Object.fromEntries(C2_CANAIS.map(([k])=>[k, pai[k]&&pai[k].preco>0?{veredito:pai[k].veredito, preco_de_hoje:S.it[S.topo].f[k].preco, preco_sugerido:pai[k].preco, motivo:pai[k].motivo}:null]))}:null;
+  try{
+    const {data, error}=await sb.functions.invoke('ctrl2-ia',{body:{cod, fatos:it.f, familia:S.cods.filter(c=>c!==cod), opiniao_pai:resumoPai, forcar:!!forcar}});
+    if(error){ let msg=error.message||'erro'; try{ const j=await error.context?.json?.(); if(j?.erro) msg=j.erro; }catch(_){} throw new Error(msg); }
+    if(data?.erro||!data?.opiniao) throw new Error(data?.erro||'resposta vazia');
+    it.op=data.opiniao; it.opEstado='ok'; it.opReapr=!!data.reaproveitada;
+  }catch(e){ it.opEstado='erro'; it.opErro=String(e.message||e).slice(0,200); }
+  if(S.fechado||!document.body.contains(S.ov)) return;
+  C2_CANAIS.forEach(([k])=>{ c2PintaSug(S,cod,k); c2PintaVai(S,cod,k); });
+  if(lei) lei.innerHTML=it.opEstado==='ok'?`🧠 ${esc(it.op.resposta?.leitura||'')}${it.opReapr?' <span class="gr">(opinião de hoje, reaproveitada · <a href="#" data-c2nova>pedir outra</a>)</span>':''}`:'';
+  const nv=lei?.querySelector('[data-c2nova]'); if(nv) nv.onclick=ev=>{ ev.preventDefault(); c2Pede(S, cod, true); };
+  c2Resumo(S);
+}
+async function c2Abre(cod){
+  const F=C2.fila, M=F?.outMap; if(!M?.[cod]) return;
+  c2Css();
+  const p=ctrlIaPaiDe(cod), topo=p&&M[p]?p:cod, cods=[topo, ...c2Filhos(topo)];
+  let ov=document.getElementById('c2Modal'); if(ov) ov.remove();
+  ov=document.createElement('div'); ov.id='c2Modal'; ov.className='c2ov'; document.body.appendChild(ov);
+  const S=C2.sess={ov, topo, cods, it:{}, foco:cod, fechado:false, salvo:false};
+  const sujo=()=>!S.salvo&&cods.some(c=>S.it[c]&&C2_CANAIS.some(([k])=>S.it[c].box[k]?.tocado));
+  const fecha=()=>{ if(sujo()&&!confirm('Fechar sem salvar?\nO que você marcou e escreveu nesta janela se perde.')) return; S.fechado=true; ov.remove(); };
+  S.fecha=fecha; ov._fecha=fecha;
+  ov.onclick=ev=>{ if(ev.target===ov) fecha(); };
+  c2Esc();
+  ov.innerHTML=`<div class="c2card">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0;font-size:17px">🧪 CTRL V2 · ${cods.length>1?'👨‍👦 família '+esc(topo):esc(topo)}</h2>
+      <span class="gr" style="flex:1;min-width:200px">${cods.length>1?`o pai e ${cods.length-1} filho(s), um embaixo do outro — cada um com os três quadrados dele`:'três quadrados, cada um decidido por si'}</span>
+      <span id="c2X" style="cursor:pointer;font-size:20px" title="fechar">✕</span></div>
+    <div id="c2Secs">${cods.map(c=>`<section class="c2sec${c!==topo?' filho':''}" id="${c2sid(c)}"><div class="carregando" style="padding:26px">Montando ${esc(c)}…</div></section>`).join('')}</div>
+    <div class="c2barra">
+      <div id="c2Res" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:12px"></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:8px">
+        <span class="gr" id="c2Msg" style="flex:1;min-width:220px;min-height:1.3em;font-size:12.5px">montando…</span>
+        <button id="c2Pula" class="c2btn" style="padding:8px 14px" title="fecha sem gravar nada e abre o próximo da lista — este produto continua na fila">pular →</button>
+        <button class="btn" id="c2Salva" style="padding:8px 18px;font-weight:700" disabled>✔ Salvar</button>
+        <button class="btn" id="c2SalvaProx" style="padding:8px 18px;font-weight:700;background:var(--good)" disabled title="grava e já abre o próximo da lista">✔ Salvar e abrir o próximo</button>
+      </div></div></div>`;
+  ov.querySelector('#c2X').onclick=fecha;
+  const msg=(t,cor)=>{ const el=ov.querySelector('#c2Msg'); if(el){ el.textContent=t; el.style.color=cor||''; } };
+  let D; try{ D=await c2Dados(cods, M[topo].grupo); }catch(e){ console.error(e); msg('não consegui carregar os dados: '+(e.message||e), 'var(--crit)'); return; }
+  if(S.fechado) return;
+  for(const c of cods){ const m=M[c], it=S.it[c]={cod:c, m, f:c2Fatos(m, D, topo, cods), box:{}, op:null, opEstado:null};
+    const sec=ov.querySelector('#'+c2sid(c)), E=it.f.estoque, hist=(D.ac[c]||[]).slice(0,3);
+    const corF={crítica:'var(--crit)', atenção:'var(--lar)', 'sem estoque':'var(--crit)'}[E.faixa]||'var(--ink2)';
+    sec.innerHTML=`
+      <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap">${cods.length>1?(c===topo?'<b style="color:var(--accent)">PAI</b>':'<b style="color:var(--lar)">↳ FILHO</b>'):''}
+        <h3 style="margin:0;font-size:16px">${esc(c)}</h3><span class="abcchip abc-${m._classe||'E'}">${m._classe||'E'}</span>
+        <span class="gr" style="flex:1;min-width:200px;font-size:12.5px">${esc(m.descricao||'')} · ${esc(m.grupo||'—')}${m.geracao?' · '+esc(GERLB[m.geracao]||m.geracao):''}</span>
+        <a href="https://www.bbbaterias.com.br/${encodeURIComponent(c.toLowerCase())}" target="_blank" rel="noopener" class="gr" style="font-size:12px">🌐 site ↗</a>
+        <a href="${location.pathname}#sugestoes/${encodeURIComponent(c)}" target="_blank" rel="noopener" class="gr" style="font-size:12px" title="o extrato semanal completo deste produto, na CTRL ONLINE, em outra aba">📊 extrato completo ↗</a></div>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;margin-top:6px;color:var(--ink2)">
+        <span>estoque <b>${c2i(E.em_maos)}</b> un</span>
+        <span>folga <b style="color:${corF}">${E.folga_meses==null?'—':String(E.folga_meses).replace('.',',')+' meses'}</b> <span class="gr">${esc(E.faixa)}</span></span>
+        <span>giro <b>${E.media_oficial_mes!=null?String(E.media_oficial_mes).replace('.',','):'—'}</b>/mês</span>
+        <span>a caminho <b>${c2i(E.a_caminho)}</b>${E.chegadas.length?` <span class="gr">${esc(E.chegadas.slice(0,3).map(x=>x.qtd+' un · '+x.data_prometida).join(' · '))}</span>`:''}</span>
+        <span>custo <b>${c2n(it.f.custo)}</b></span>
+        ${it.f.grupo_ref?`<span class="gr" title="como o grupo ${esc(it.f.grupo||'')} andou: últimos 28 dias × os 28 anteriores">grupo: site ${c2ps(it.f.grupo_ref.site_var_pct,0)} · atacado ${c2ps(it.f.grupo_ref.atacado_var_pct,0)} · ML ${c2ps(it.f.grupo_ref.ml_var_pct,0)} · views ${c2ps(it.f.grupo_ref.views_var_pct,0)}</span>`:''}</div>
+      ${hist.length?`<div class="gr" style="margin-top:5px;font-size:11.5px">já feito: ${hist.map(a=>{ const q=[a.preco_sugerido!=null&&`site ${c2n(a.preco_atual)}→${c2n(a.preco_sugerido)}`, a.atac_sugerido!=null&&`atacado →${c2n(a.atac_sugerido)}`, a.ml_sugerido!=null&&`ML →${c2n(a.ml_sugerido)}`].filter(Boolean).join(', ')||'conferido';
+        return esc(new Date(a.criado_em).toLocaleDateString('pt-BR').slice(0,5)+' '+String(a.aprovado_por||'?').split('@')[0]+': '+q+' ('+a.status+')'); }).join(' · ')}</div>`:''}
+      <div data-c2leitura style="margin-top:8px;font-size:13px;line-height:1.45"></div>
+      <div class="c2grid">${C2_CANAIS.map(([k,rot,sub,cor])=>c2BoxHtml(it,k,rot,sub,cor)).join('')}</div>`;
+    for(const [k] of C2_CANAIS){ const box=sec.querySelector(`[data-c2box="${CSS.escape(c+'|'+k)}"]`); if(!box) continue;
+      const inp=box.querySelector('[data-c2in]'), b=it.box[k]={inp, de:box.querySelector('[data-c2de]'), imp:box.querySelector('[data-c2imp]'), tocado:false, modo:null, travado:!inp};
+      if(!inp) { c2PintaVai(S,c,k); continue; }
+      const hoje=it.f[k].preco, pinta=()=>{ c2PintaVai(S,c,k); c2Resumo(S); };
+      box.querySelector('[data-c2ok]').onclick=()=>{ const s=it.op?.resposta?.[k]; if(!s||!(s.preco>0)) return;
+        if(b.modo==='aceito'){ b.modo=null; inp.value=hoje.toFixed(2); b.tocado=!!b.imp.value.trim(); } else { b.modo='aceito'; b.tocado=true; inp.value=(+s.preco).toFixed(2); } pinta(); };
+      box.querySelector('[data-c2no]').onclick=()=>{ if(b.modo==='negado'){ b.modo=null; b.tocado=!!b.imp.value.trim(); } else { b.modo='negado'; b.tocado=true; inp.value=hoje.toFixed(2); } pinta(); };
+      inp.oninput=()=>{ b.tocado=true; const s=it.op?.resposta?.[k], v=+inp.value||0; if(b.modo==='aceito'&&!(s&&Math.abs(v-s.preco)<=0.015)) b.modo=null; if(b.modo==='negado'&&Math.abs(v-hoje)>0.015) b.modo=null; pinta(); };
+      if(b.de) b.de.oninput=()=>{ b.tocado=true; pinta(); };
+      b.imp.oninput=()=>{ if(b.imp.value.trim()) b.tocado=true; pinta(); };
+      box.querySelectorAll('[data-c2chip]').forEach(ch=>ch.onclick=()=>{ const t=ch.textContent; b.imp.value=b.imp.value.trim()?(b.imp.value.trim().replace(/[.;,]$/,'')+'; '+t):t; b.tocado=true; pinta(); });
+      c2PintaSug(S,c,k); c2PintaVai(S,c,k);
+    }
+  }
+  c2Resumo(S); msg('');
+  ov.querySelector('#'+c2sid(cod))?.scrollIntoView({block:'start'});
+  const bS=ov.querySelector('#c2Salva'), bP=ov.querySelector('#c2SalvaProx'); bS.disabled=bP.disabled=false;
+  const proximo=()=>{ const i=C2.ordem.indexOf(topo); const fam=new Set(cods); return (i>=0?C2.ordem.slice(i+1):C2.ordem).find(c=>!fam.has(c))||null; };
+  ov.querySelector('#c2Pula').onclick=()=>{ const px=proximo(); if(sujo()&&!confirm('Pular sem salvar?\nO que você marcou nesta janela se perde; o produto continua na fila.')) return; S.fechado=true; ov.remove(); if(px) c2Abre(px); };
+  bS.onclick=()=>c2Salvar(S, null, msg);
+  bP.onclick=()=>c2Salvar(S, proximo(), msg);
+  // a inteligência: primeiro o produto de cima (o pai); depois os filhos com estoque, já sabendo o que foi dito ao pai
+  (async()=>{ await c2Pede(S, topo, false); if(S.fechado) return;
+    await Promise.all(cods.slice(1).filter(c=>(S.it[c].f.estoque.em_maos>0)||c===cod).map(c=>c2Pede(S, c, false)));
+    if(!S.fechado) cods.slice(1).forEach(c=>{ if(!S.it[c].opEstado) C2_CANAIS.forEach(([k])=>c2PintaSug(S,c,k)); }); })();
+}
+async function c2Salvar(S, proximo, msg){
+  const ov=S.ov, bS=ov.querySelector('#c2Salva'), bP=ov.querySelector('#c2SalvaProx');
+  const produtos=[], avisos=[], abaixo=[];
+  for(const cod of S.cods){ const it=S.it[cod], m=it.m, c=+m.custo||0, canais={}, fin={};
+    for(const [k] of C2_CANAIS){ const F=it.f[k]; if(!(F?.preco>0)) continue;
+      const d=c2Decisao(it,k), b=it.box[k], s=it.op?.resposta?.[k]; fin[k]=d.final;
+      canais[k]={decisao:d.dec, preco_final:d.final, preco_sugerido:s&&s.preco>0?+s.preco:null, impressao:b?.imp?.value.trim()||null, opiniao_id:it.op?.id||null, fatos:c2FatosCaso(it,k),
+        sugestao:s?{veredito:s.veredito, preco:s.preco, motivo:s.motivo, risco:s.risco, confianca:s.confianca, aprendi_com:s.aprendi_com||[]}:null};
+      if(d.de) canais[k].de_final=d.de;
+      const muda=Math.abs(d.final-F.preco)>0.015;
+      if(muda&&Math.abs(d.final/F.preco-1)>0.30) avisos.push(`• ${cod} · ${C2_ROT[k]}: ${c2n(F.preco)} → ${c2n(d.final)} é uma mudança de ${c2ps((d.final/F.preco-1)*100,0)}`);
+      if(muda&&k!=='ml'&&d.final<F.preco&&c>0&&c2Mc[k](d.final,c)<C2_PISO[k]-0.0005){
+        const tx=`${C2_ROT[k]} ${c2n(F.preco)} → ${c2n(d.final)}: margem ${c2pp(c2Mc[k](F.preco,c)*100)} → ${c2pp(c2Mc[k](d.final,c)*100)}, abaixo do piso de ${C2_PISO[k]*100}% (o piso fica em ${c2n(c2PrecoPiso(k,c))})`;
+        abaixo.push(`• ${cod} · ${tx}`); canais[k].abaixo_regra=tx; }   // vai na justificativa da ação, como na V1 (⚠ ABAIXO DA REGRA, aprovado)
+    }
+    if(fin.atacado>0&&fin.varejo>0&&fin.atacado>=fin.varejo-0.005&&(Math.abs(fin.atacado-it.f.atacado.preco)>0.015||Math.abs(fin.varejo-it.f.varejo.preco)>0.015))
+      avisos.push(`• ${cod}: o atacado (${c2n(fin.atacado)}) fica igual ou acima do site (${c2n(fin.varejo)})`);
+    produtos.push({cod, grupo:m.grupo||null, pai:cod===S.topo?null:S.topo, markup_atual:m.mk_site??null, markup_alvo:m._alvo??null,
+      atual:{site:m.p_site??null, de:m.p_site_de??null, atac:m.p_atacado??null, ml:m.p_marketplace??null}, canais});
+  }
+  // ⚠ a regra do piso (CEO 09/12/26): baixar para margem abaixo do piso só com o OK explícito
+  if(abaixo.length&&!confirm('⚠ PODEMOS BAIXAR, MAS VAI ABAIXO DA REGRA — aprova?\n\n'+abaixo.join('\n')+'\n\nOK = salvar assim (vai para a fila de revisão)\nCancelar = voltar e ajustar')) return;
+  if(avisos.length&&!confirm('Confira antes de salvar:\n\n'+avisos.join('\n')+'\n\nOK = salvar assim\nCancelar = voltar e ajustar')) return;
+  bS.disabled=bP.disabled=true; bS.dataset.ocupado='1'; msg('salvando…');
+  const {data, error}=await sb.rpc('ctrl2_salva',{p:{produtos}});
+  if(error){ bS.disabled=bP.disabled=false; delete bS.dataset.ocupado; return msg('Não salvou: '+(error.message||error)+' — nada foi gravado', 'var(--crit)'); }
+  S.salvo=true;
+  msg(`✅ salvo: ${data.acoes} ${data.acoes===1?'preço novo':'preços novos'} na fila de revisão · ${data.conferidos} conferido${data.conferidos===1?'':'s'} sem mudança · ${data.casos} casos no caderno`, 'var(--good)');
+  ctrlDesmarca(S.cods);   // se estava marcado na lista da V1, sai da seleção (avaliado = processado)
+  // quem foi salvo sai da lista na hora (o banco já gravou: ação aberta ou "revisado" = fora da fila, aqui e na V1) e a janela fecha
+  // logo; em segundo plano a fila é refeita do banco, com a mesma conta da V1, para pegar também o que os outros avaliaram
+  if(C2.fila){ const fora=new Set(S.cods); C2.fila.lista=C2.fila.lista.filter(m=>!fora.has(m.cod)); S.cods.forEach(c=>C2.fila.pendSet.add(c)); }
+  if(st.pg==='ctrl2'){ c2Desenha(); c2Hoje(); }
+  setTimeout(()=>{ S.fechado=true; if(document.body.contains(ov)) ov.remove(); if(proximo&&C2.fila?.outMap[proximo]&&C2.ordem.includes(proximo)) c2Abre(proximo); }, 700);
+  c2Fila().then(F=>{ C2.fila=F; if(st.pg==='ctrl2'&&document.getElementById('c2Rows')) c2Desenha(); }).catch(e=>console.warn('c2Fila', e));
+}
+/* --- 📓 o caderno: tudo o que foi decidido na V2 --- */
+async function c2Caderno(){
+  c2Css();
+  let ov=document.getElementById('c2Modal'); if(ov) ov.remove();
+  ov=document.createElement('div'); ov.id='c2Modal'; ov.className='c2ov'; document.body.appendChild(ov);
+  const fecha=()=>ov.remove(); ov._fecha=fecha; ov.onclick=ev=>{ if(ev.target===ov) fecha(); }; c2Esc();
+  ov.innerHTML='<div class="c2card" style="padding-bottom:16px"><div class="carregando">Abrindo o caderno…</div></div>';
+  const {data, error}=await sb.from('ctrl2_casos').select('id,criado_em,cod,grupo,canal,decisao,preco_antes,preco_sugerido,preco_final,impressao,sugestao,autor').order('criado_em',{ascending:false}).limit(400);
+  if(!document.body.contains(ov)) return;
+  const L=data||[], n=d=>L.filter(r=>r.decisao===d).length, DEC={aceito:['aceitou','var(--good)'], negado:['negou','var(--crit)'], preco:['corrigiu','var(--accent)'], mantido:['não mexeu','var(--muted)']};
+  ov.querySelector('.c2card').innerHTML=`
+    <div style="display:flex;align-items:center;gap:10px"><h2 style="margin:0;font-size:17px;flex:1">📓 Caderno da V2 — o que eu sugeri e o que você decidiu</h2><span id="c2X" style="cursor:pointer;font-size:20px" title="fechar">✕</span></div>
+    <p class="gr" style="margin:6px 0 10px;font-size:12.5px">Antes de cada sugestão nova eu leio os casos deste produto, da família e do mesmo grupo e canal. Os que você negou, corrigiu ou comentou pesam mais.</p>
+    ${error?`<p style="color:var(--crit)">não consegui ler o caderno: ${esc(error.message)}</p>`:!L.length?'<div class="banner" style="background:var(--surface2)">O caderno ainda está em branco: os primeiros casos entram quando você salvar o primeiro produto.</div>':`
+    <div class="toolbar"><span class="kpi" style="padding:7px 12px">${nf.format(L.filter(r=>r.decisao!=='mantido').length)} decisões · ${nf.format(new Set(L.map(r=>r.cod)).size)} produtos</span>
+      ${Object.entries(DEC).map(([k,[lb,cor]])=>`<span class="kpi" style="padding:7px 12px"><span style="color:${cor}">●</span> ${lb} ${nf.format(n(k))}</span>`).join('')}
+      <span class="kpi" style="padding:7px 12px">✍ com impressão ${nf.format(L.filter(r=>r.impressao).length)}</span></div>
+    <div class="tablecard"><div class="tscroll" style="max-height:62vh"><table style="width:100%;font-size:12.5px">
+      <thead><tr><th style="text-align:left">Quando</th><th style="text-align:left">Produto</th><th>Canal</th><th>Hoje</th><th style="text-align:left">Eu sugeri</th><th>Você</th><th>Ficou</th><th style="text-align:left">Sua impressão</th></tr></thead>
+      <tbody>${L.map(r=>{ const [lb,cor]=DEC[r.decisao]||[r.decisao,'']; const d=new Date(r.criado_em);
+        return `<tr><td style="white-space:nowrap">${d.toLocaleDateString('pt-BR').slice(0,5)} ${d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</td>
+          <td style="text-align:left"><b>${esc(r.cod)}</b> <span class="gr">${esc(r.grupo||'')}</span></td><td style="text-align:center">${esc(C2_ROT[r.canal]||r.canal)}</td>
+          <td style="text-align:right">${c2n(r.preco_antes)}</td>
+          <td style="text-align:left;max-width:340px;white-space:normal">${r.sugestao?`<b>${esc(r.sugestao.veredito||'')}</b>${r.preco_sugerido&&r.sugestao.veredito!=='manter'?' '+c2n(r.preco_sugerido):''} <span class="gr">${esc(String(r.sugestao.motivo||'').slice(0,150))}</span>`:'<span class="gr">sem sugestão</span>'}</td>
+          <td style="text-align:center;color:${cor};font-weight:700">${lb}</td><td style="text-align:right">${c2n(r.preco_final)}</td>
+          <td style="text-align:left;max-width:300px;white-space:normal">${esc(r.impressao||'')}</td></tr>`; }).join('')}</tbody></table></div></div>`}`;
+  ov.querySelector('#c2X').onclick=fecha;
+}
+/* ---------- fim da CTRL V2 ---------- */
 </script>
 </body>
 </html>
