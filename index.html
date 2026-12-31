@@ -335,7 +335,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261230-164232';
+const BUILD='20261230-201203';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -8554,6 +8554,11 @@ function c2Css(){
   .c2chips span:hover{border-color:var(--accent);color:var(--accent)}
   .c2vai{font-size:12px;font-weight:700;min-height:1.3em}
   .c2barra{position:sticky;bottom:0;z-index:6;margin:14px -18px 0;padding:10px 18px 12px;background:var(--surface);border-top:2px solid var(--accent);border-radius:0 0 14px 14px;box-shadow:0 -8px 18px rgba(12,14,18,.10)}
+  .c2ext{border:1px solid var(--crit);border-radius:99px;padding:4px 13px;font-size:12px;font-weight:700;color:#fff;background:var(--crit);cursor:default;white-space:nowrap}
+  .c2ext[data-estado="pronto"]{background:var(--good);border-color:var(--good);cursor:pointer}
+  .c2ext[data-estado="erro"]{background:var(--surface);color:var(--crit);cursor:pointer}
+  .c2extpanel{position:fixed;left:50%;transform:translateX(-50%);width:min(1720px,98vw);z-index:119;display:none;overflow:auto;background:var(--surface);border:2px solid var(--good);border-radius:14px;box-shadow:var(--shadow);padding:0 16px 14px}
+  .c2extcab{display:flex;align-items:center;gap:12px;position:sticky;top:0;background:var(--surface);padding:9px 0 8px;z-index:6;font-size:13px;border-bottom:1px solid var(--hair);margin-bottom:10px}
   .c2t td,.c2t th{padding:7px 9px;vertical-align:top} .c2t tbody tr{cursor:pointer} .c2t tbody tr:hover{background:var(--accent-soft)}
   .c2t td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}`;
   document.head.appendChild(s);
@@ -8561,7 +8566,9 @@ function c2Css(){
 
 function c2Esc(){   // Esc fecha a janela da V2 (com a pergunta, se houver algo marcado) — desde que não haja uma janela da V1 por cima
   if(window._c2Esc) return; window._c2Esc=1;
-  document.addEventListener('keydown',e=>{ if(e.key!=='Escape'||document.getElementById('mcModal')||document.getElementById('lkModal')) return; const o=document.getElementById('c2Modal'); if(o?._fecha){ e.preventDefault(); o._fecha(); } }); }
+  document.addEventListener('keydown',e=>{ if(e.key!=='Escape'||document.getElementById('mcModal')||document.getElementById('lkModal')) return;
+    const px=document.getElementById('c2ExtPanel'); if(px&&px.style.display==='block'&&C2.sess){ e.preventDefault(); c2ExtEsconde(C2.sess, true); return; }   // extrato aberto: o Esc fecha só ele
+    const o=document.getElementById('c2Modal'); if(o?._fecha){ e.preventDefault(); o._fecha(); } }); }
 /* --- quem usa (piloto: tabela ctrl2_acesso) — o item do menu só aparece para quem está nela --- */
 async function c2Acesso(){
   try{ const {data:{user}}=await sb.auth.getUser(); const em=(user?.email||'').toLowerCase();
@@ -8894,15 +8901,71 @@ async function c2Pede(S, cod, forcar){   // pede a opinião da inteligência da 
   const nv=lei?.querySelector('[data-c2nova]'); if(nv) nv.onclick=ev=>{ ev.preventDefault(); c2Pede(S, cod, true); };
   c2Resumo(S);
 }
+/* --- 📊 extrato completo dentro da janela (CEO 30/12/26): "estou sentindo uma necessidade muito grande de ver o comportamento das semanas —
+   do custo, da venda, do ROAS… acabo tendo que acessar o extrato completo. Pensei num botão vermelho, lá no cabeçalho, que quando tivesse
+   carregado ficaria verde, e ao passar o mouse nele abriria o lightbox do extrato completo, se o analista quisesse ver."
+   O extrato é o MESMO da CTRL ONLINE (extratoSecao, sem mudar nada nela), montado em segundo plano ao abrir o produto e guardado fora da
+   tela; passar o mouse no botão verde mostra, tirar o mouse esconde, clicar deixa aberto (✕ ou Esc fecham). Saem dele as caixas de preço
+   e o 🧠 Diagnóstico IA da V1: na V2 o preço se decide nos três quadrados e a inteligência é a daqui. --- */
+function c2ExtBotao(S, cod){
+  const b=S.ov.querySelector(`[data-c2ext="${CSS.escape(cod)}"]`), e=S.it[cod]?.ext; if(!b||!e) return;
+  b.dataset.estado=e.estado;
+  b.textContent=e.estado==='pronto'?'📊 extrato completo':e.estado==='erro'?'📊 extrato não carregou · tentar de novo':'📊 carregando o extrato…';
+  b.title=e.estado==='pronto'?'pronto: passe o mouse para ver as semanas e os meses (saldo, custo, venda, margem, preço, BGT, views, Ads, ROAS…) — clique para deixar aberto'
+    :e.estado==='erro'?'não consegui carregar ('+(e.erro||'erro')+') — clique para tentar de novo':'carregando o extrato completo em segundo plano — fica verde quando estiver pronto';
+}
+async function c2ExtCarrega(S, cod){
+  const it=S.it[cod]; if(!it||it.ext?.estado==='carregando') return;
+  const host=document.createElement('div');
+  it.ext={estado:'carregando', host}; c2ExtBotao(S, cod);
+  try{
+    // o extrato da V1 no modo "seção de família" (sem ✕, sem salvar próprio); o contexto abaixo só responde ao que a seção pergunta
+    await extratoSecao(host, cod, it.m, null, {pai:S.topo, sujo:()=>false, digitou(){}});
+    host.querySelector('.tablecard')?.remove();                                            // o cartão de cima (caixas de preço / teste A/B da V1)
+    host.querySelector('#xDiagBtn')?.remove(); host.querySelector('#xDiagBox')?.remove();   // o diagnóstico é a inteligência da V1
+    if(S.cods.length===1) host.querySelector('h2')?.previousElementSibling?.remove();       // sem família, a etiqueta "PAI" da seção não faz sentido
+    it.ext.estado='pronto';
+  }catch(e){ console.warn('extrato na V2', cod, e); it.ext.estado='erro'; it.ext.erro=String(e?.message||e).slice(0,160); }
+  if(!S.fechado&&document.body.contains(S.ov)) c2ExtBotao(S, cod);
+}
+function c2ExtPainel(S){
+  if(S.extPanel) return S.extPanel;
+  const p=S.extPanel=document.createElement('div'); p.id='c2ExtPanel'; p.className='c2extpanel';
+  p.innerHTML=`<div class="c2extcab"><b>📊 extrato completo · <span data-c2extt></span></b><span class="gr" data-c2extf style="flex:1;font-size:12px"></span><span data-c2extx style="cursor:pointer;font-size:18px" title="fechar">✕</span></div><div data-c2extc></div>`;
+  document.body.appendChild(p);
+  p.onmouseenter=()=>clearTimeout(S.extT);
+  p.onmouseleave=()=>{ if(!S.extFixo) c2ExtEsconde(S); };
+  p.querySelector('[data-c2extx]').onclick=()=>c2ExtEsconde(S, true);
+  return p;
+}
+function c2ExtMostra(S, cod, fixa){
+  const it=S.it[cod]; if(!it?.ext||it.ext.estado!=='pronto'||S.fechado) return;
+  const b=S.ov.querySelector(`[data-c2ext="${CSS.escape(cod)}"]`); if(!b) return;
+  const p=c2ExtPainel(S); clearTimeout(S.extT);
+  if(S.extCod!==cod){ p.querySelector('[data-c2extc]').replaceChildren(it.ext.host); p.querySelector('[data-c2extt]').textContent=cod; S.extCod=cod; p.scrollTop=0; }
+  if(fixa!=null) S.extFixo=!!fixa;
+  const r=b.getBoundingClientRect(), top=Math.max(8, Math.min(r.bottom+8, innerHeight-470));   // logo abaixo do botão; se ele estiver baixo na tela, sobe
+  p.style.top=top+'px'; p.style.maxHeight=(innerHeight-top-8)+'px'; p.style.display='block';
+  // a tabela rola dentro dela mesma (os títulos das colunas ficam fixos) e abre nas semanas mais recentes — a linha EM CURSO é a de baixo
+  { const ts=it.ext.host.querySelector('.tscroll'); if(ts){ ts.style.maxHeight=Math.max(260, innerHeight-top-8-200)+'px'; if(!it.ext.rolou){ ts.scrollTop=ts.scrollHeight; it.ext.rolou=true; } } }
+  p.querySelector('[data-c2extf]').textContent=S.extFixo?'aberto — ✕ ou Esc para fechar':'tire o mouse para fechar · clique no botão verde para deixar aberto';
+}
+function c2ExtEsconde(S, agora){
+  clearTimeout(S.extT);
+  const f=()=>{ if(S.extPanel) S.extPanel.style.display='none'; S.extFixo=false; };
+  if(agora) f(); else S.extT=setTimeout(()=>{ if(!S.extFixo) f(); }, 320);
+}
+function c2ExtFim(S){ clearTimeout(S.extT); S.extPanel?.remove(); S.extPanel=null; S.extCod=null; S.extFixo=false; }
 async function c2Abre(cod){
   const F=C2.fila, M=F?.outMap; if(!M?.[cod]) return;
   c2Css();
   const p=ctrlIaPaiDe(cod), topo=p&&M[p]?p:cod, cods=[topo, ...c2Filhos(topo)];
   let ov=document.getElementById('c2Modal'); if(ov) ov.remove();
+  if(C2.sess) c2ExtFim(C2.sess); document.getElementById('c2ExtPanel')?.remove();
   ov=document.createElement('div'); ov.id='c2Modal'; ov.className='c2ov'; document.body.appendChild(ov);
   const S=C2.sess={ov, topo, cods, it:{}, foco:cod, fechado:false, salvo:false};
   const sujo=()=>!S.salvo&&cods.some(c=>S.it[c]&&C2_CANAIS.some(([k])=>S.it[c].box[k]?.tocado));
-  const fecha=()=>{ if(sujo()&&!confirm('Fechar sem salvar?\nO que você marcou e escreveu nesta janela se perde.')) return; S.fechado=true; ov.remove(); };
+  const fecha=()=>{ if(sujo()&&!confirm('Fechar sem salvar?\nO que você marcou e escreveu nesta janela se perde.')) return; S.fechado=true; c2ExtFim(S); ov.remove(); };
   S.fecha=fecha; ov._fecha=fecha;
   ov.onclick=ev=>{ if(ev.target===ov) fecha(); };
   c2Esc();
@@ -8931,7 +8994,7 @@ async function c2Abre(cod){
         <h3 style="margin:0;font-size:16px">${esc(c)}</h3><span class="abcchip abc-${m._classe||'E'}">${m._classe||'E'}</span>
         <span class="gr" style="flex:1;min-width:200px;font-size:12.5px">${esc(m.descricao||'')} · ${esc(m.grupo||'—')}${m.geracao?' · '+esc(GERLB[m.geracao]||m.geracao):''}</span>
         <a href="https://www.bbbaterias.com.br/${encodeURIComponent(c.toLowerCase())}" target="_blank" rel="noopener" class="gr" style="font-size:12px">🌐 site ↗</a>
-        <a href="${location.pathname}#sugestoes/${encodeURIComponent(c)}" target="_blank" rel="noopener" class="gr" style="font-size:12px" title="o extrato semanal completo deste produto, na CTRL ONLINE, em outra aba">📊 extrato completo ↗</a></div>
+        <button class="c2ext" data-c2ext="${esc(c)}" data-estado="carregando">📊 carregando o extrato…</button></div>
       <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;margin-top:6px;color:var(--ink2)">
         <span>estoque <b>${c2i(E.em_maos)}</b> un</span>
         <span>folga <b style="color:${corF}">${E.folga_meses==null?'—':String(E.folga_meses).replace('.',',')+' meses'}</b> <span class="gr">${esc(E.faixa)}</span></span>
@@ -8943,6 +9006,11 @@ async function c2Abre(cod){
         return esc(new Date(a.criado_em).toLocaleDateString('pt-BR').slice(0,5)+' '+String(a.aprovado_por||'?').split('@')[0]+': '+q+' ('+a.status+')'); }).join(' · ')}</div>`:''}
       <div data-c2leitura style="margin-top:8px;font-size:13px;line-height:1.45"></div>
       <div class="c2grid">${C2_CANAIS.map(([k,rot,sub,cor])=>c2BoxHtml(it,k,rot,sub,cor)).join('')}</div>`;
+    { const be=sec.querySelector('[data-c2ext]');
+      be.onmouseenter=()=>{ clearTimeout(S.extT); if(it.ext?.estado==='pronto') S.extT=setTimeout(()=>c2ExtMostra(S, c), 140); };
+      be.onmouseleave=()=>{ clearTimeout(S.extT); if(!S.extFixo&&S.extPanel?.style.display==='block') c2ExtEsconde(S); };
+      be.onclick=()=>{ const e=it.ext; if(e?.estado==='erro') return c2ExtCarrega(S, c); if(e?.estado!=='pronto') return;
+        if(S.extFixo&&S.extCod===c&&S.extPanel?.style.display==='block') c2ExtEsconde(S, true); else c2ExtMostra(S, c, true); }; }
     for(const [k] of C2_CANAIS){ const box=sec.querySelector(`[data-c2box="${CSS.escape(c+'|'+k)}"]`); if(!box) continue;
       const inp=box.querySelector('[data-c2in]'), b=it.box[k]={inp, de:box.querySelector('[data-c2de]'), imp:box.querySelector('[data-c2imp]'), tocado:false, modo:null, travado:!inp};
       if(!inp) { c2PintaVai(S,c,k); continue; }
@@ -8961,9 +9029,11 @@ async function c2Abre(cod){
   ov.querySelector('#'+c2sid(cod))?.scrollIntoView({block:'start'});
   const bS=ov.querySelector('#c2Salva'), bP=ov.querySelector('#c2SalvaProx'); bS.disabled=bP.disabled=false;
   const proximo=()=>{ const i=C2.ordem.indexOf(topo); const fam=new Set(cods); return (i>=0?C2.ordem.slice(i+1):C2.ordem).find(c=>!fam.has(c))||null; };
-  ov.querySelector('#c2Pula').onclick=()=>{ const px=proximo(); if(sujo()&&!confirm('Pular sem salvar?\nO que você marcou nesta janela se perde; o produto continua na fila.')) return; S.fechado=true; ov.remove(); if(px) c2Abre(px); };
+  ov.querySelector('#c2Pula').onclick=()=>{ const px=proximo(); if(sujo()&&!confirm('Pular sem salvar?\nO que você marcou nesta janela se perde; o produto continua na fila.')) return; S.fechado=true; c2ExtFim(S); ov.remove(); if(px) c2Abre(px); };
   bS.onclick=()=>c2Salvar(S, null, msg);
   bP.onclick=()=>c2Salvar(S, proximo(), msg);
+  // 📊 o extrato completo de cada produto, em segundo plano: primeiro o que foi clicado, depois os outros da família
+  (async()=>{ for(const c of [cod, ...cods.filter(x=>x!==cod)]){ if(S.fechado) return; await c2ExtCarrega(S, c); } })();
   // a inteligência: primeiro o produto de cima (o pai); depois os filhos com estoque, já sabendo o que foi dito ao pai
   (async()=>{ await c2Pede(S, topo, false); if(S.fechado) return;
     await Promise.all(cods.slice(1).filter(c=>(S.it[c].f.estoque.em_maos>0)||c===cod).map(c=>c2Pede(S, c, false)));
@@ -9002,13 +9072,14 @@ async function c2Salvar(S, proximo, msg){
   // logo; em segundo plano a fila é refeita do banco, com a mesma conta da V1, para pegar também o que os outros avaliaram
   if(C2.fila){ const fora=new Set(S.cods); C2.fila.lista=C2.fila.lista.filter(m=>!fora.has(m.cod)); S.cods.forEach(c=>C2.fila.pendSet.add(c)); }
   if(st.pg==='ctrl2'){ c2Desenha(); c2Hoje(); }
-  setTimeout(()=>{ S.fechado=true; if(document.body.contains(ov)) ov.remove(); if(proximo&&C2.fila?.outMap[proximo]&&C2.ordem.includes(proximo)) c2Abre(proximo); }, 700);
+  setTimeout(()=>{ S.fechado=true; c2ExtFim(S); if(document.body.contains(ov)) ov.remove(); if(proximo&&C2.fila?.outMap[proximo]&&C2.ordem.includes(proximo)) c2Abre(proximo); }, 700);
   c2Fila().then(F=>{ C2.fila=F; if(st.pg==='ctrl2'&&document.getElementById('c2Rows')) c2Desenha(); }).catch(e=>console.warn('c2Fila', e));
 }
 /* --- 📓 o caderno: tudo o que foi decidido na V2 --- */
 async function c2Caderno(){
   c2Css();
   let ov=document.getElementById('c2Modal'); if(ov) ov.remove();
+  if(C2.sess) c2ExtFim(C2.sess);
   ov=document.createElement('div'); ov.id='c2Modal'; ov.className='c2ov'; document.body.appendChild(ov);
   const fecha=()=>ov.remove(); ov._fecha=fecha; ov.onclick=ev=>{ if(ev.target===ov) fecha(); }; c2Esc();
   ov.innerHTML='<div class="c2card" style="padding-bottom:16px"><div class="carregando">Abrindo o caderno…</div></div>';
