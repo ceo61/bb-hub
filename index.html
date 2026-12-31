@@ -335,7 +335,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
    então deploy novo demorava a aparecer. O app confere versao.json (sem cache) ao abrir e ao
    voltar para a aba; se mudou, recarrega sozinho — sem loop (guarda em sessionStorage) e
    nunca no meio de um modal aberto. */
-const BUILD='20261230-201203';
+const BUILD='20261230-212026';
 async function checaVersao(){
   try{
     const r=await fetch('versao.json',{cache:'no-store'}); if(!r.ok) return;
@@ -8707,12 +8707,14 @@ const c2Hj=()=>new Date((st.snap||new Date().toLocaleDateString('sv-SE'))+'T12:0
 const c2Dia=n=>{ const d=c2Hj(); d.setDate(d.getDate()-n); return d.toLocaleDateString('sv-SE'); };
 async function c2Dados(cods, grupo){
   const ini=c2Dia(99);
-  const [vd, cv, px, ac, cs]=await Promise.all([
+  const [vd, cv, px, ac, cs, nm]=await Promise.all([
     tudo('fato_vendas_diaria',{select:'data,cod,qtd_b2c,qtd_ml,qtd_atac,qtd_atac_lotao,val_b2c,val_ml,val_atac,lucro_b2c,lucro_ml,lucro_atac',mod:q=>q.in('cod',cods).gte('data',ini)}),
     tudo('fato_conversao',{select:'data,cod,views,compras',mod:q=>q.in('cod',cods).gte('data',ini)}),
     tudo('fato_precos',{select:'snapshot,cod,preco_real',eq:[['codtab','002'],['filial','10']],mod:q=>q.in('cod',cods).gte('snapshot',c2Dia(36)).order('snapshot',{ascending:true})}),
     tudo('acoes_preco',{select:'id,cod,criado_em,status,preco_atual,preco_sugerido,atac_atual,atac_sugerido,ml_atual,ml_sugerido,de_sugerido,diagnostico,justificativa,aprovado_por',mod:q=>q.in('cod',cods).neq('status','cancelado').gte('criado_em',new Date(Date.now()-120*864e5).toISOString()).order('criado_em',{ascending:false})}),
     tudo('ctrl2_casos',{select:'id,cod,canal,criado_em,decisao,preco_antes,preco_sugerido,preco_final,impressao',mod:q=>q.in('cod',cods).order('criado_em',{ascending:false})}),
+    // 👨‍👦 o nome REAL de cada integrante, montado com a SZ0 (função ctrl2_nomes, só leitura, por GET) — só quando é família
+    cods.length>1?sb.rpc('ctrl2_nomes',{p_pai:cods[0]},{get:true}).then(r=>r.data||[], ()=>[]):Promise.resolve([]),
   ]);
   if(grupo&&!C2.grp[grupo]){
     const [gv, gc]=await Promise.all([
@@ -8726,7 +8728,17 @@ async function c2Dados(cods, grupo){
     C2.grp[grupo]=o;
   }
   const por=(rows)=>{ const o={}; cods.forEach(c=>o[c]=[]); rows.forEach(r=>{ (o[r.cod]=o[r.cod]||[]).push(r); }); return o; };
-  return {vd:por(vd), cv:por(cv), px:por(px), ac:por(ac), cs:por(cs), grp:C2.grp[grupo]||null};
+  return {vd:por(vd), cv:por(cv), px:por(px), ac:por(ac), cs:por(cs), grp:C2.grp[grupo]||null, nomes:Object.fromEntries((nm||[]).map(r=>[r.membro, r]))};
+}
+// 👨‍👦 nome real do integrante de uma família (CEO 30/12/26: "quando é pai/filho, o nome que aparece não reflete o produto real; é um
+// nome do ERP; você precisa montar o nome com os detalhes da SZ0"). Na SZ0 pai e filhos são variações da MESMA página, para os mesmos
+// modelos: o que muda é a Variação (cor, células, potência…). Ex.: KB-DE5520 = "Preto" e KB-DE5510 = "Cinza" — o ERP chama um de
+// "G15 5520" e o outro de "G15 5510". O nome = a variação + os modelos mais acessados da página (a marca/linha repetida aparece uma vez).
+function c2NomeReal(n){
+  if(!n||!n.variacao) return null;
+  const ms=(n.modelos||[]).slice(0,3), w=ms.map(x=>String(x).split(' '));
+  let k=0; if(w.length>1){ while(w.every(a=>a.length>k+1&&a[k]===w[0][k])) k++; }
+  return {variacao:n.variacao, modelos:ms.map((x,i)=>i?w[i].slice(k).join(' '):x).join(' · '), mais:Math.max(0,(+n.n_modelos||0)-ms.length)};
 }
 // os fatos de um produto: os MESMOS números que aparecem nos quadrados, os que a inteligência lê e os que ficam guardados no caso
 function c2Fatos(m, D, topo, cods){
@@ -8758,9 +8770,10 @@ function c2Fatos(m, D, topo, cods){
   const vS=venda('qtd_b2c'), vA=venda('qtd_atac'), vM=venda('qtd_ml');
   const views28=Math.round(soma(cv,'views',...J.d28)), comp28=Math.round(soma(cv,'compras',...J.d28)), views28a=Math.round(soma(cv,'views',...J.ant)), comp28a=Math.round(soma(cv,'compras',...J.ant));
   const pA=m.p_atacado!=null?+m.p_atacado:null, pM=m.p_marketplace!=null?+m.p_marketplace:null, por=+m.p_site_por||null, de=+m.p_site_de||null;
-  const papel=cods.length>1?(cod===topo?'pai':'filho'):null;
-  return {cod, descricao:m.descricao||'', grupo:m.grupo||null, curva:m._classe||'E (sem venda em 12 meses)', geracao:m.geracao||null, custo:c2r2(c)||null,
-    familia:papel?{papel, pai:topo, integrantes:cods, nota:papel==='filho'?'variação vendida DENTRO da página do pai no site':'dono da página no site; os filhos são variações vendidas na mesma página'}:null,
+  const papel=cods.length>1?(cod===topo?'pai':'filho'):null, nr=c2NomeReal(D.nomes?.[cod]);
+  return {cod, descricao:m.descricao||'', nome_no_site:nr?`${nr.variacao} — ${nr.modelos}${nr.mais?` e mais ${nr.mais} modelos`:''}`:null, grupo:m.grupo||null, curva:m._classe||'E (sem venda em 12 meses)', geracao:m.geracao||null, custo:c2r2(c)||null,
+    familia:papel?{papel, pai:topo, integrantes:cods, variacoes:Object.fromEntries(cods.map(c=>[c, D.nomes?.[c]?.variacao||null])),
+      nota:(papel==='filho'?'variação vendida DENTRO da página do pai no site':'dono da página no site; os filhos são variações vendidas na mesma página')+'. Pai e filhos atendem os mesmos modelos: o que muda entre eles é a variação (variacoes) — a descrição do ERP não serve para diferenciá-los'}:null,
     estoque:{em_maos:Math.round(saldo), a_caminho:Math.round(+f.transito||0), chegadas, media_oficial_mes:c2r1(giro), folga_meses:c2r1(folga==null?null:Math.min(folga,99)), faixa},
     grupo_ref:D.grp||null,
     atacado:pA>0?{preco:pA, mc_pct:mcp('atacado',pA), piso_pct:20, preco_no_piso:c2PrecoPiso('atacado',c), markup:c>0?c2r2(pA/c):null,
@@ -8879,7 +8892,7 @@ function c2Resumo(S){   // barra de baixo: o que o salvar vai gravar
     for(const [k] of C2_CANAIS){ if(!(it.f[k]?.preco>0)) continue; const d=c2Decisao(it,k), F=it.f[k];
       if(Math.abs(d.final-F.preco)>0.015) p.push(`${C2_ROT[k]} ${c2n(F.preco)} → <b>${c2n(d.final)}</b>`); else if(d.de) p.push(`DE → <b>${c2n(d.de)}</b>`); else if(d.dec==='negado') p.push(`<span style="color:var(--crit)">${C2_ROT[k]} negado</span>`); }
     const tem=p.some(x=>x.includes('→')); if(tem) mud++; else conf++;
-    return `<span class="chip" data-c2ir="${esc(cod)}" style="cursor:pointer;padding:4px 9px;border-color:${tem?'var(--accent)':'var(--hair)'}" title="ir para ${esc(cod)}">${cod===S.topo&&S.cods.length>1?'<b style="color:var(--accent)">PAI</b> ':cod!==S.topo?'<b style="color:var(--lar)">↳</b> ':''}<b>${esc(cod)}</b> ${p.length?p.join(' · '):'<span class="gr">conferido, sem mudança</span>'}</span>`; }).join('');
+    return `<span class="chip" data-c2ir="${esc(cod)}" style="cursor:pointer;padding:4px 9px;border-color:${tem?'var(--accent)':'var(--hair)'}" title="ir para ${esc(cod)}">${cod===S.topo&&S.cods.length>1?'<b style="color:var(--accent)">PAI</b> ':cod!==S.topo?'<b style="color:var(--lar)">↳</b> ':''}<b>${esc(cod)}</b>${it.nome?` <span class="gr">${esc(it.nome.variacao)}</span>`:''} ${p.length?p.join(' · '):'<span class="gr">conferido, sem mudança</span>'}</span>`; }).join('');
   el.querySelectorAll('[data-c2ir]').forEach(x=>x.onclick=()=>S.ov.querySelector('#'+c2sid(x.dataset.c2ir))?.scrollIntoView({behavior:'smooth', block:'start'}));
   const bs=S.ov.querySelector('#c2Salva'); if(bs&&!bs.dataset.ocupado) bs.textContent=mud?`✔ Salvar (${mud} com preço novo${conf?` · ${conf} conferido${conf>1?'s':''}`:''})`:(S.cods.length>1?'✔ Salvar a família como conferida':'✔ Salvar como conferido');
 }
@@ -8924,6 +8937,8 @@ async function c2ExtCarrega(S, cod){
     host.querySelector('.tablecard')?.remove();                                            // o cartão de cima (caixas de preço / teste A/B da V1)
     host.querySelector('#xDiagBtn')?.remove(); host.querySelector('#xDiagBox')?.remove();   // o diagnóstico é a inteligência da V1
     if(S.cods.length===1) host.querySelector('h2')?.previousElementSibling?.remove();       // sem família, a etiqueta "PAI" da seção não faz sentido
+    if(it.nome){ const sp=host.querySelector('h2')?.parentElement?.querySelector('span.gr[style*="flex:1"]');   // 👨‍👦 o nome real (SZ0) no lugar do nome do ERP
+      if(sp){ sp.title='no ERP: '+(it.m.descricao||''); sp.innerHTML=`<b style="color:var(--ink);font-size:13.5px">${esc(it.nome.variacao)}</b> · ${esc(it.nome.modelos)}${it.nome.mais?` +${it.nome.mais}`:''} · extrato do produto`; } }
     it.ext.estado='pronto';
   }catch(e){ console.warn('extrato na V2', cod, e); it.ext.estado='erro'; it.ext.erro=String(e?.message||e).slice(0,160); }
   if(!S.fechado&&document.body.contains(S.ov)) c2ExtBotao(S, cod);
@@ -8986,13 +9001,14 @@ async function c2Abre(cod){
   const msg=(t,cor)=>{ const el=ov.querySelector('#c2Msg'); if(el){ el.textContent=t; el.style.color=cor||''; } };
   let D; try{ D=await c2Dados(cods, M[topo].grupo); }catch(e){ console.error(e); msg('não consegui carregar os dados: '+(e.message||e), 'var(--crit)'); return; }
   if(S.fechado) return;
-  for(const c of cods){ const m=M[c], it=S.it[c]={cod:c, m, f:c2Fatos(m, D, topo, cods), box:{}, op:null, opEstado:null};
+  for(const c of cods){ const m=M[c], it=S.it[c]={cod:c, m, f:c2Fatos(m, D, topo, cods), box:{}, op:null, opEstado:null, nome:c2NomeReal(D.nomes?.[c])};
     const sec=ov.querySelector('#'+c2sid(c)), E=it.f.estoque, hist=(D.ac[c]||[]).slice(0,3);
     const corF={crítica:'var(--crit)', atenção:'var(--lar)', 'sem estoque':'var(--crit)'}[E.faixa]||'var(--ink2)';
     sec.innerHTML=`
       <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap">${cods.length>1?(c===topo?'<b style="color:var(--accent)">PAI</b>':'<b style="color:var(--lar)">↳ FILHO</b>'):''}
         <h3 style="margin:0;font-size:16px">${esc(c)}</h3><span class="abcchip abc-${m._classe||'E'}">${m._classe||'E'}</span>
-        <span class="gr" style="flex:1;min-width:200px;font-size:12.5px">${esc(m.descricao||'')} · ${esc(m.grupo||'—')}${m.geracao?' · '+esc(GERLB[m.geracao]||m.geracao):''}</span>
+        ${it.nome?`<span style="flex:1;min-width:200px;font-size:12.5px" title="nome montado com a SZ0: a variação deste produto na página do site e os modelos mais acessados. No ERP ele se chama: ${esc(m.descricao||'')}"><b style="font-size:14px">${esc(it.nome.variacao)}</b> <span class="gr" style="font-size:12.5px">· ${esc(it.nome.modelos)}${it.nome.mais?` +${it.nome.mais}`:''} · ${esc(m.grupo||'—')}${m.geracao?' · '+esc(GERLB[m.geracao]||m.geracao):''}</span></span>`
+        :`<span class="gr" style="flex:1;min-width:200px;font-size:12.5px">${esc(m.descricao||'')} · ${esc(m.grupo||'—')}${m.geracao?' · '+esc(GERLB[m.geracao]||m.geracao):''}</span>`}
         <a href="https://www.bbbaterias.com.br/${encodeURIComponent(c.toLowerCase())}" target="_blank" rel="noopener" class="gr" style="font-size:12px">🌐 site ↗</a>
         <button class="c2ext" data-c2ext="${esc(c)}" data-estado="carregando">📊 carregando o extrato…</button></div>
       <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;margin-top:6px;color:var(--ink2)">
